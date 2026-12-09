@@ -95,7 +95,7 @@ def test_is_multi_survives_roundtrip(monkeypatch, tmp_path):
     _patch_file(monkeypatch, tmp_path)
     req = GenerationRequest(
         prompt="blend every input image",
-        model="openai/gpt-image-2.6-flare",
+        model="openai/gpt-image-2.6-sunburst",
         aspect_ratio="1:1",
         res_key="1024x1024",
         quality_key="low",

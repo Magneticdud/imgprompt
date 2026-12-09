@@ -30,13 +30,11 @@ class OpenAIProvider(ImageProvider):
     def provider_name(cls) -> str:
         return "OpenAI"
 
-    # Latest precision tier first; retain older models for replay.
+    # Sunburst only: the faster flare tier was dropped (2026-12-09) for
+    # lack of use, so the wizard skips the model step for this provider.
     @classmethod
     def supported_models(cls) -> list[str]:
-        return [
-            "gpt-image-2.6-sunburst",
-            "gpt-image-2.6-flare",
-        ]
+        return ["gpt-image-2.6-sunburst"]
 
     def get_resolution_choices(
         self, model: str, image_path: str | None
@@ -231,7 +229,7 @@ class OpenAIProvider(ImageProvider):
         return client.images.generate(**kwargs)
 
     def get_output_formats(self, model: str, has_images: bool = False) -> list[str]:
-        if model not in ("gpt-image-2.6-sunburst", "gpt-image-2.6-flare"):
+        if model != "gpt-image-2.6-sunburst":
             return []
         return ["png", "jpeg", "webp", "gif"] + ([] if has_images else ["svg"])
 

@@ -8,7 +8,7 @@ You can also use its presets in Codex with your ChatGPT subscription through the
 
 Sign in to Codex with your ChatGPT account and use a session that provides the built-in image generation tool (`image_gen`). Image generation then uses your plan's included usage limits; it is not unlimited. If you use Codex with an API key, API pricing applies instead. See the [official plan and image-generation usage documentation](https://learn.chatgpt.com/docs/pricing).
 
-The skill reuses imgprompt's prompts through Codex's image tool. It does not run `imgedit.py` or call the project's OpenAI, OpenRouter, or OVH providers. You do not need to install the Python dependencies or configure `.env` for this workflow. Running the terminal wizard still requires provider API credentials and uses that provider's billing.
+The skill reuses imgprompt's prompts through Codex's image tool. It does not run `imgedit.py` or call the project's OpenAI or OpenRouter providers. You do not need to install the Python dependencies or configure `.env` for this workflow. Running the terminal wizard still requires provider API credentials and uses that provider's billing.
 
 ### Install the skill
 
@@ -81,7 +81,6 @@ You can also attach your image in ChatGPT and paste a prompt from the [bundled c
    # When set, the OpenAI provider uses it instead of OPENAI_API_KEY.
    # OPENAI_IMAGE_API_KEY=your_openai_image_key
    OPENROUTER_API_KEY=your_openrouter_key
-   OVH_AI_ENDPOINTS_ACCESS_TOKEN=your_ovh_token
    ```
    Any of these can also come from the shell environment (e.g. `export` in
    `~/.zshrc`) instead of `.env`; an already-exported variable takes
@@ -245,7 +244,6 @@ when discovery is available; the built-in table in
 direct OpenAI provider has no comparable endpoint, so it mirrors the
 equivalent OpenRouter models: **16** (every model it offers is a
 `gpt-image-*`).
-**OVH** is text-to-image only and accepts no input images.
 
 ### Inline Preview
 After each generated image is saved, a small preview is shown **inline in the terminal** when your terminal supports graphics. This is best-effort and delegates to whichever image-to-terminal tool you have installed — [`chafa`](https://hpjansson.org/chafa/), [`viu`](https://github.com/atanunq/viu), or kitty's `icat` — each of which auto-detects the terminal's graphics protocol (kitty/iTerm2/sixel) and falls back to Unicode blocks. If none is installed, or the terminal can't display images, the step is silently skipped.
@@ -260,23 +258,20 @@ python imgedit.py --no-preview   # disable the inline preview for the whole run
 - PCX, PNG, JPG/JPEG, BMP, TIFF, WEBP
 
 ## Supported Models & Costs
-- **OpenAI**: `gpt-image-2.6-sunburst` (default), `gpt-image-2.6-flare`. Both are token-billed on the same rate card — $30/Mtok image output, $8/Mtok image input — and share the same geometry: 15 preset ratio/size combinations up to 4K, `Auto (model decides)`, or custom dimensions (multiples of 16, 0.66–8.3 MP, longest edge 3840, aspect ratio at most 3:1). Cost is quoted exactly, token count included, from the dimensions you pick. (Discontinued: `gpt-image-2`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` — the 2.5 pair also on OpenRouter; saved replays pointing to them refuse to run, use `--replay --model` to retry on another model — `gpt-image-1.5`, `gpt-image-1-mini`.)
-  - The quality ladder at 1024x1024: $0.0059 (`low`), $0.0132 (`medium`), $0.0527 (`high`), $0.0937 (`xhigh`), $0.2107 (`max`). `sunburst` is the precision default; `flare` is the faster tier.
+- **OpenAI**: `gpt-image-2.6-sunburst`, the only model, so the wizard skips the model step (Back from the resolution step returns to the provider). Token-billed — $30/Mtok image output, $8/Mtok image input — 15 preset ratio/size combinations up to 4K, `Auto (model decides)`, or custom dimensions (multiples of 16, 0.66–8.3 MP, longest edge 3840, aspect ratio at most 3:1). Cost is quoted exactly, token count included, from the dimensions you pick. (Discontinued: `gpt-image-2.6-flare` — dropped for lack of use, also on OpenRouter — `gpt-image-2`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` — the 2.5 pair also on OpenRouter; saved replays pointing to them refuse to run, use `--replay --model` to retry on another model — `gpt-image-1.5`, `gpt-image-1-mini`.)
+  - The quality ladder at 1024x1024: $0.0059 (`low`), $0.0132 (`medium`), $0.0527 (`high`), $0.0937 (`xhigh`), $0.2107 (`max`).
   - ⚠️ A replay saved on `gpt-image-2` and moved with `--model` keeps its quality *name*, and the names do not match: its `Medium` is today's `high`, and its `High` is today's `max`.
-  - The same two models are also reachable through OpenRouter (`openai/gpt-image-2.6-*`), where they are priced identically — both routes share one pricing path. Note the billing route differs: OpenRouter `openai/*` calls always bill via `OPENROUTER_API_KEY`; `OPENAI_IMAGE_API_KEY` applies only to the direct OpenAI provider.
+  - The same model is also reachable through OpenRouter (`openai/gpt-image-2.6-sunburst`), where it is priced identically — both routes share one pricing path. Note the billing route differs: OpenRouter `openai/*` calls always bill via `OPENROUTER_API_KEY`; `OPENAI_IMAGE_API_KEY` applies only to the direct OpenAI provider.
 - **Google (Nano Banana)** (via OpenRouter only):
-  - `google/gemini-nano-banana-2.1` (Nano Banana 2.1): $0.034 (1K), $0.05 (2K), $0.113 (4K). All 14 aspect ratios of the Gemini image family (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 + 1:4, 4:1, 1:8, 8:1), up to 14 input references, one image per call. The model picks the exact output size (a 4K 4:1 call came back 8256x2048), so for tiers above 1K the wizard summary says so instead of printing the ~1MP preset. Billed per output token at half Nano Banana 2's rate; the 4K figure is Google's published price and sits above the token arithmetic (~$0.076), so the estimate errs high.
-  - `google/gemini-3.1-flash-lite-image` (Nano Banana 2 Lite): $0.034 per image. **1K only**, same 14 ratios. Same price as 2.1 at 1K; pick it for speed.
-  - `google/gemini-3-pro-image` (Nano Banana Pro): $0.14 (1K/2K) or $0.25 (4K).
-  - Discontinued: `gemini-3.1-flash-image` (Nano Banana 2, superseded by 2.1 at half the price) and `gemini-2.5-flash-image` (shut down by Google on 2 Oct 2026). Existing `.last_generation.json` entries that still point to either refuse to replay with an explicit error.
+  - `google/gemini-nano-banana-3` (Nano Banana 3): $0.034 (1K), $0.05 (2K), $0.113 (4K). All 14 aspect ratios of the Gemini image family (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 + 1:4, 4:1, 1:8, 8:1), up to 14 input references, one image per call. The model picks the exact output size (a 4K 4:1 call came back 8256x2048), so for tiers above 1K the wizard summary says so instead of printing the ~1MP preset. Billed per output token at the same rate as Nano Banana 2.1 ($30/M image-output tokens); the 4K figure is the price Google published for 2.1 and sits above the token arithmetic (~$0.076), so the estimate errs high. OpenRouter's Image API exposes no transparency, layer, SVG or output-format option for it, nor reasoning (that is a Chat Completions-only parameter).
+  - `google/gemini-3-pro-image` (Nano Banana Pro): $0.14 (1K/2K) or $0.25 (4K). The 10 standard ratios including 21:9 (no 1:4/4:1/1:8/8:1); reasoning is always on.
+  - Discontinued: `gemini-3.1-flash-lite-image` (Nano Banana 2 Lite, 1K only at the same price as Nano Banana 3 at 1K), `gemini-nano-banana-2.1` (Nano Banana 2.1, superseded by Nano Banana 3 at the same price), `gemini-3.1-flash-image` (Nano Banana 2, superseded by 2.1 at half the price) and `gemini-2.5-flash-image` (shut down by Google on 2 Oct 2026). Existing `.last_generation.json` entries that still point to any of them refuse to replay with an explicit error.
 
   > The direct Google provider (`GOOGLE_API_KEY`, `google-genai`) has been removed: it was never verified end to end, and OpenRouter is the only tested route to Gemini. Replays saved under the old `Google` provider refuse to run; start a new generation and pick the model under OpenRouter.
 - **OpenRouter**:
-  - **GPT Image 2.6 family** (both tiers share one descriptor: eight aspect ratios — `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`, `16:9`, `21:9`, note **no `4:5`/`5:4`** — up to 16 input references and up to 10 variants per call. **`openai/gpt-image-2.6-sunburst` is the default OpenRouter model**, matching the direct OpenAI provider):
+  - **GPT Image 2.6 Sunburst** (`openai/gpt-image-2.6-sunburst`, the precision tier, for detailed creative work; the faster `-flare` tier is no longer offered. Eight aspect ratios — `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`, `16:9`, `21:9`, note **no `4:5`/`5:4`** — up to 16 input references and up to 10 variants per call. **`openai/gpt-image-2.6-sunburst` is the default OpenRouter model**, matching the direct OpenAI provider):
 
-    These have **no resolution tiers at all** — no `resolution` parameter exists upstream. Their only price axis is `quality`, so the wizard's resolution step offers the quality ladder instead: `low` / `medium` / `high` / `xhigh` / `max`, cheapest first. Both tiers bill at the same rate (output $30/Mtok, input image $8/Mtok, input text $5/Mtok) and differ only in what they are tuned for:
-    - `openai/gpt-image-2.6-sunburst`: the precision tier, for detailed creative work — the default.
-    - `openai/gpt-image-2.6-flare`: the speed tier, for high-volume everyday work.
+    These have **no resolution tiers at all** — no `resolution` parameter exists upstream. Their only price axis is `quality`, so the wizard's resolution step offers the quality ladder instead: `low` / `medium` / `high` / `xhigh` / `max`, cheapest first. Billed at output $30/Mtok, input image $8/Mtok, input text $5/Mtok.
 
     **Output size is still yours to choose**, via the `size` field rather than a resolution tier: pick one of the eight ratios and the wizard pins the matching ~1MP box, or pick **Custom dimensions** for an exact width x height (rounded to multiples of 16 and validated against OpenAI's limits — 0.66-8.3 MP, longest edge 3840, aspect ratio at most 3:1, the same rules as the direct provider). Verified 2026-09-12 on the retired 2.5 pair: a request for a non-standard `1824x1024` came back at exactly 1824x1024.
 
@@ -329,8 +324,7 @@ python imgedit.py --no-preview   # disable the inline preview for the whole run
     - `recraft/recraft-v4.1-pro-vector`: $0.30 — SVG output, premium.
 
     **Style picker**: choosing any Recraft model adds a wizard step to pick a style slug (`realistic_image`, `digital_illustration`, `vector_illustration`, `icon`, `any`, or a custom slug) and optional brand colors as comma-separated `#RRGGBB` values. Example: pick `vector_illustration` with colors `#FFAA00, #112233` to get an SVG logo constrained to your palette. The choice is saved with the run, so `--replay` reproduces it exactly.
-- **OVH AI Endpoints**:
-  - `stabilityai/stable-diffusion-xl-base-1.0`: Free (Rate limited: 2 per minute without API key, 400 per minute with API key). Fixed 1024x1024. With such generous rate limits it does not need API keys, but if needed you can [read how to get one](https://help.ovhcloud.com/csm/en-gb-public-cloud-ai-endpoints-getting-started?id=kb_article_view&sysparm_article=KB0065401)
+- **OVH AI Endpoints**: removed. Its only model, `stabilityai/stable-diffusion-xl-base-1.0`, is being retired by OVH with no replacement. Replays saved under `OVH` stop with "unknown provider"; retry with `--replay --provider <name> --model <model>`, or start a new generation.
 
 Note: Black Forest Labs models cap output at 4MP, so requesting higher resolutions is useless. Input images >4MP are automatically downscaled.
 
@@ -342,7 +336,7 @@ The wizard's OpenRouter ratio/resolution choices and prices are driven by OpenRo
 - Flat per-image prices come from each model's `/endpoints` pricing when available, so the wizard estimate tracks OpenRouter price changes; token-billed models keep the hardcoded estimates.
 - After each call, if the provider-reported `usage.cost` differs from the wizard estimate by more than 10%, a warning line is printed. When the estimate came from the hardcoded tables, that likely means a price in `imgprompt/presets.py` drifted; when it came from live pricing, it means the billed cost includes something the estimate didn't model (e.g. input-image charges) — worth a look either way.
 
-OpenAI and OVH expose no comparable pricing/capability API, so their tables stay hardcoded on purpose.
+OpenAI exposes no comparable pricing/capability API, so its tables stay hardcoded on purpose.
 
 ## Testing
 The pure logic (dimension/DPI math, pricing-token estimates, image helpers, and
@@ -384,10 +378,10 @@ This is licensed under GPL-3.0-or-later
 
 ### GPT Image 2.6 formats
 
-Both providers offer **Sunburst** (detail/precision, default) and **Flare**
-(fast iteration): `gpt-image-2.6-sunburst` / `gpt-image-2.6-flare` on OpenAI,
-with the `openai/` prefix on OpenRouter.
-The 2.6 pair uses the five quality tiers (`low`, `medium`, `high`, `xhigh`,
+Both providers offer **Sunburst** (detail/precision): `gpt-image-2.6-sunburst`
+on OpenAI, with the `openai/` prefix on OpenRouter. The faster **Flare** tier
+is no longer offered.
+It uses the five quality tiers (`low`, `medium`, `high`, `xhigh`,
 `max`), the existing geometry controls, and the $30/M image-output token rate.
 Still-image cost previews use the existing family token estimator.
 
@@ -410,5 +404,4 @@ compression or streaming. GIF is an output format; SVG/GIF are not added
 as editable input formats.
 
 Sources: [OpenAI image generation](https://developers.openai.com/api/docs/guides/image-generation),
-[OpenRouter Sunburst](https://openrouter.ai/openai/gpt-image-2.6-sunburst),
-[OpenRouter Flare](https://openrouter.ai/openai/gpt-image-2.6-flare).
+[OpenRouter Sunburst](https://openrouter.ai/openai/gpt-image-2.6-sunburst).

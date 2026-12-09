@@ -78,10 +78,7 @@ GPT_IMAGE_2_6_QUALITIES = ["low", "medium", "high", "xhigh", "max"]
 # OpenRouter's copies carry an "openai/" prefix and are listed in the
 # OpenRouter provider instead; `gpt_image_2_quality_ladder` below handles
 # both spellings.
-GPT_IMAGE_2_FAMILY = (
-    "gpt-image-2.6-sunburst",
-    "gpt-image-2.6-flare",
-)
+GPT_IMAGE_2_FAMILY = ("gpt-image-2.6-sunburst",)
 
 
 def gpt_image_2_quality_ladder(model: str) -> tuple[list[str], dict]:
@@ -316,12 +313,13 @@ COSTS = {
     # live pricing never overrides these: the per-image figures below are
     # what the wizard quotes.
     #
-    # Nano Banana 2.1: billed $0.00003/output token (verified 2026-10-17
-    # against /endpoints), half Nano Banana 2's rate, which it replaces.
-    # 1K/2K follow the family's 1120/1680-token counts; 4K uses the
-    # $0.113 Google publishes rather than the 2520-token arithmetic
-    # ($0.076), so the estimate errs high rather than low.
-    "google/gemini-nano-banana-2.1": {
+    # Nano Banana 3: billed $0.00003/output token (verified 2026-12-09
+    # against /endpoints, both Vertex and AI Studio), the same rate as
+    # Nano Banana 2.1, which it replaces. 1K/2K follow the family's
+    # 1120/1680-token counts; 4K keeps the $0.113 Google published for
+    # 2.1 rather than the 2520-token arithmetic ($0.076), so the estimate
+    # errs high rather than low.
+    "google/gemini-nano-banana-3": {
         "1K": {"fixed": 0.034},
         "2K": {"fixed": 0.05},
         "4K": {"fixed": 0.113},
@@ -330,12 +328,6 @@ COSTS = {
         "1K": {"fixed": 0.14},
         "2K": {"fixed": 0.14},
         "4K": {"fixed": 0.25},
-    },
-    # Nano Banana 2 Lite: 1K only, all 14 aspect ratios of the Gemini 3.x
-    # image family. Same per-token rate as 2.1, so at 1K the two cost the
-    # same; Lite stays for its speed.
-    "google/gemini-3.1-flash-lite-image": {
-        "1K": {"fixed": 0.034},
     },
     # Riverflow 2.5, re-verified 2026-09-11 against /endpoints. Both tiers
     # had drifted well below the figures recorded here (fast 2K was $0.04,
@@ -407,7 +399,7 @@ COSTS = {
 # the field went out un-advertised, `quality` was left at the upstream
 # default, and the prices below corresponded to nothing billable.
 
-# The GPT Image 2.6 family (openai/gpt-image-2.6-flare, -sunburst) has NO
+# The GPT Image 2.6 family (openai/gpt-image-2.6-sunburst) has NO
 # COSTS row on purpose. It is billed purely per output token at $30/Mtok —
 # the GPT Image output rate, snapshot 2026-09-12 — and the OpenRouter
 # provider always sends an explicit `size`, so its price is a function of

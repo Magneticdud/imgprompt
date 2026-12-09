@@ -95,7 +95,7 @@ _MODEL_MAX_INPUT_PREFIXES = {
     # Riverflow: pro caps at 10, fast at 4.
     "sourceful/riverflow-v2.5-pro": 10,
     "sourceful/": 4,
-    "google/": 14,  # Gemini image family (Nano Banana 2.1, Pro, 2 Lite)
+    "google/": 14,  # Gemini image family (Nano Banana 3, Pro)
     "qwen/": 4,  # Qwen Image 3 and 2.1 Turbo
     "x-ai/grok-imagine-image-2.0": 3,
     "tencent/": 20,  # Hy Image 3.5 Preview
@@ -310,9 +310,8 @@ _META_OUTPUT_SIZES = {
 # descriptor: eight aspect ratios plus "auto" (which the wizard
 # doesn't surface for OpenRouter), NO `resolution` parameter, `quality`
 # enum {auto,low,medium,high,xhigh,max}, n 1..10, up to 16 input
-# references, output_image $30/Mtok. They differ only in positioning —
-# Flare is the speed tier, Sunburst the precision tier — so the wizard
-# branches below treat them as one.
+# references, output_image $30/Mtok. Only Sunburst (the precision tier)
+# is offered now; the faster Flare tier was dropped.
 #
 # These are the only models in the catalog whose ONLY price axis is
 # `quality`: there is no resolution tier to pick, so the wizard's single
@@ -326,10 +325,10 @@ _META_OUTPUT_SIZES = {
 # up the same shape every time: not one of them advertises `resolution`.
 # That is what retired gpt-5.4-image-2 from this provider — its 1K/2K/4K
 # menu priced tiers the API does not have.
-_GPT_IMAGE_26_MODELS = (
-    "openai/gpt-image-2.6-sunburst",
-    "openai/gpt-image-2.6-flare",
-)
+#
+# Sunburst only: the faster flare tier was dropped (2026-12-09) for lack
+# of use. Kept a tuple so the family can grow again without new branches.
+_GPT_IMAGE_26_MODELS = ("openai/gpt-image-2.6-sunburst",)
 
 # The family's eight ratios in the wizard's canonical
 # OPENROUTER_RESOLUTIONS order. Worth spelling out because the generic
@@ -616,8 +615,7 @@ class OpenRouterProvider(ImageProvider):
     def supported_models(cls) -> list[str]:
         return [
             "openai/gpt-image-2.6-sunburst",
-            "openai/gpt-image-2.6-flare",
-            # The 2.6 pair is priced on a quality axis rather than a
+            # GPT Image 2.6 is priced on a quality axis rather than a
             # resolution one, so a `low` render is the cheapest OpenAI
             # option here by a wide margin and `max` the most expensive
             # thing on offer.
@@ -637,13 +635,13 @@ class OpenRouterProvider(ImageProvider):
             "black-forest-labs/flux-3-image",
             "sourceful/riverflow-v2.5-fast",
             "sourceful/riverflow-v2.5-pro",
-            # Gemini image family. Nano Banana 2.1 supersedes Nano Banana 2
-            # (gemini-3.1-flash-image) outright: same 14 ratios and 1K-4K
-            # tiers at half the per-token rate, so 2 is retired. Lite stays
-            # as the 1K-only fast tier, Pro as the premium one.
-            "google/gemini-nano-banana-2.1",
+            # Gemini image family. Nano Banana 3 supersedes 2.1 outright:
+            # same 14 ratios, 1K-4K tiers, 14 references and per-token rate
+            # (verified 2026-12-09), so 2.1 is retired. Pro stays as the
+            # premium tier. 2 Lite was dropped (2026-12-09): 1K-only at the
+            # same per-token rate, so it cost the same as Nano Banana 3.
+            "google/gemini-nano-banana-3",
             "google/gemini-3-pro-image",
-            "google/gemini-3.1-flash-lite-image",
             # MAI 2.6 family, cheaper tier first (flash ≈$0.08 → 2.6 ≈$0.15).
             "microsoft/mai-image-2.6-flash",
             "microsoft/mai-image-2.6",
@@ -685,23 +683,18 @@ class OpenRouterProvider(ImageProvider):
     ) -> tuple[list[str], str]:
         from imgprompt.presets import OPENROUTER_RESOLUTIONS, OPENROUTER_STANDARD_RATIOS
 
-        # The descriptors of Nano Banana 2.1 and 2 Lite both advertise all
-        # 14 Gemini image ratios (verified 2026-10-17). OpenRouter's
-        # /api/v1/images is a pass-through with provider-side clamping
-        # ("Providers clamp to their supported subset"), so the upstream
-        # allowlist is the only real gate. 3-Pro Image's model
-        # page only links back to the family-level docs without enumerating
-        # the ratios, so we keep it on the conservative 10+21:9 list until
-        # either Google lists them per-model or we verify against real
-        # upstream responses.
+        # Nano Banana 3's descriptor advertises all 14 Gemini image ratios
+        # (verified 2026-12-09). OpenRouter's /api/v1/images is a
+        # pass-through with provider-side clamping ("Providers clamp to
+        # their supported subset"), so the upstream allowlist is the only
+        # real gate. 3-Pro Image's descriptor lists only the 10 standard
+        # ratios including 21:9 (verified 2026-12-09), so it stays on that
+        # list.
         if model in _GPT_IMAGE_26_MODELS:
             # Eight concrete ratios, no 4:5/5:4 — see _GPT_IMAGE_26_RATIOS
             # for why the generic fallback below is wrong for this family.
             ratio_options = list(_GPT_IMAGE_26_RATIOS)
-        elif model in (
-            "google/gemini-nano-banana-2.1",
-            "google/gemini-3.1-flash-lite-image",
-        ):
+        elif model == "google/gemini-nano-banana-3":
             ratio_options = list(OPENROUTER_RESOLUTIONS.keys())
         elif model in _MAI_MODELS:
             # MAI's /api/v1/images descriptor advertises exactly these seven
@@ -922,16 +915,11 @@ class OpenRouterProvider(ImageProvider):
             sizes = ["768", "1K", "1.5K", "2K", "4K"]
         elif model in (
             "google/gemini-3-pro-image",
-            "google/gemini-nano-banana-2.1",
+            "google/gemini-nano-banana-3",
         ):
-            # 2.1 drops the 512 tier Nano Banana 2 had: its `resolution`
-            # enum is exactly 1K/2K/4K (verified 2026-10-17).
+            # Nano Banana 3, like 2.1, has no 512 tier: its `resolution`
+            # enum is exactly 1K/2K/4K (verified 2026-12-09).
             sizes = ["1K", "2K", "4K"]
-        elif model == "google/gemini-3.1-flash-lite-image":
-            # Nano Banana 2 Lite is documented as 1K-only — cheap is the
-            # whole point of choosing it; 2K/4K would silently no-op or 400
-            # upstream.
-            sizes = ["1K"]
         elif model in _MAI_MODELS:
             # MAI exposes NO `resolution` parameter on /api/v1/images
             # (descriptor verified 2026-09-11, both tiers): the model picks the
@@ -1028,9 +1016,9 @@ class OpenRouterProvider(ImageProvider):
             ]
             if descriptor_sizes:
                 sizes = descriptor_sizes
-        # .3f for cents-precise Lite pricing ($0.034). Without it the wizard
-        # would round $0.034 down to "$0.03" and look cheaper than 3.1's
-        # $0.07, which is misleading. Trailing zero on $0.07 → $0.070 is
+        # .3f for cents-precise pricing (Nano Banana 3 1K is $0.034).
+        # Without it the wizard would round $0.034 down to "$0.03", which
+        # is misleading. Trailing zero on $0.07 → $0.070 is
         # fine and matches OpenRouter's usage-report format.
         if model in _GPT_IMAGE_26_MODELS:
             # Token-billed and exactly computable: show the token count
@@ -1356,7 +1344,7 @@ class OpenRouterProvider(ImageProvider):
     # ------------------------------------------------------------------ HTTP
 
     def get_output_formats(self, model: str, has_images: bool = False) -> list[str]:
-        if model in ("openai/gpt-image-2.6-sunburst", "openai/gpt-image-2.6-flare"):
+        if model in _GPT_IMAGE_26_MODELS:
             # OpenRouter currently advertises GIF but not SVG.
             return ["png", "jpeg", "webp", "gif"]
         return []

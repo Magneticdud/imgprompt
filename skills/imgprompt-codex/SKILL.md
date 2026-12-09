@@ -40,7 +40,7 @@ Sostituisci `{target_ratio}` con il rapporto richiesto. Per il preset che adatta
 
 ## Generare con lo strumento integrato
 
-Usa `image_gen` seguendo lo schema effettivamente disponibile nella sessione. Non avviare `imgedit.py`, SDK, provider OpenAI/OpenRouter/OVH o CLI API come fallback automatico. Se lo strumento non è disponibile o fallisce, comunica il limite e conserva il prompt pronto da usare; un percorso API richiede una richiesta esplicita dell'utente.
+Usa `image_gen` seguendo lo schema effettivamente disponibile nella sessione. Non avviare `imgedit.py`, SDK, provider OpenAI/OpenRouter o CLI API come fallback automatico. Se lo strumento non è disponibile o fallisce, comunica il limite e conserva il prompt pronto da usare; un percorso API richiede una richiesta esplicita dell'utente.
 
 Per immagini locali, risolvi i percorsi relativi rispetto alla directory di lavoro dell'utente, verifica direttamente il file indicato (quotando i percorsi con spazi) e visualizzalo con `view_image` prima di modificarlo. Non cercare insieme foto e preset con `rg --files`: hanno fonti e percorsi distinti. Per composizioni, rendi esplicita la corrispondenza ordinata `IMG_1`, `IMG_2`, … e il ruolo di ciascuna immagine. Distingui una composizione in una sola immagine dall'applicazione separata dello stesso preset a più foto; se la richiesta non lo chiarisce, chiedilo prima di generare.
 
