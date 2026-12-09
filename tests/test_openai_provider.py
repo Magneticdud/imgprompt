@@ -234,30 +234,10 @@ class TestReportUsage:
 # quality ladder.
 # --------------------------------------------------------------------------
 
-GPT_IMAGE_26 = [
-    "gpt-image-2.6-flare",
-    "gpt-image-2.6-sunburst",
-]
+GPT_IMAGE_26 = ["gpt-image-2.6-sunburst"]
 
 
 class TestGptImage26Direct:
-    @pytest.mark.parametrize("model", GPT_IMAGE_26)
-    def test_in_supported_models(self, model):
-        assert model in OpenAIProvider.supported_models()
-
-    @pytest.mark.parametrize(
-        "model", ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"]
-    )
-    def test_retired_models_are_not_offered(self, model):
-        from imgprompt.providers.openrouter_provider import OpenRouterProvider
-
-        assert model not in OpenAIProvider.supported_models()
-        assert f"openai/{model}" not in OpenRouterProvider.supported_models()
-
-    def test_sunburst_is_the_default(self):
-        """Sunburst is the precision tier and the preferred OpenAI default."""
-        assert OpenAIProvider.supported_models()[0] == "gpt-image-2.6-sunburst"
-
     @pytest.mark.parametrize("model", GPT_IMAGE_26)
     def test_geometry_contract_is_inherited_verbatim(self, model, provider):
         """The family tops out at 4K: the full preset menu, custom entry

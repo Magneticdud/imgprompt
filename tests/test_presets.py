@@ -224,14 +224,12 @@ class TestCostsTable:
         from imgprompt.presets import COSTS
         from imgprompt.providers.openai_provider import OpenAIProvider
         from imgprompt.providers.openrouter_provider import OpenRouterProvider
-        from imgprompt.providers.ovh_provider import OVHProvider
 
         supported = {
             model
             for provider in (
                 OpenAIProvider,
                 OpenRouterProvider,
-                OVHProvider,
             )
             for model in provider.supported_models()
         }

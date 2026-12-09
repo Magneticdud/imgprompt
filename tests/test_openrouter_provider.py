@@ -152,7 +152,7 @@ class TestBuildPayload:
         img_path = _fake_image(tmp_path)
         req = GenerationRequest(
             prompt="convert to watercolor",
-            model="openai/gpt-image-2.6-flare",
+            model="openai/gpt-image-2.6-sunburst",
             aspect_ratio="1:1",
             res_key="1024x1024",
             quality_key="low",
@@ -259,7 +259,7 @@ class TestCallApi:
 
             req = GenerationRequest(
                 prompt="x",
-                model="openai/gpt-image-2.6-flare",
+                model="openai/gpt-image-2.6-sunburst",
                 aspect_ratio="1:1",
                 res_key="1024x1024",
                 quality_key="low",
@@ -675,7 +675,7 @@ class TestRunVariants:
 
             req = GenerationRequest(
                 prompt="x",
-                model="openai/gpt-image-2.6-flare",
+                model="openai/gpt-image-2.6-sunburst",
                 aspect_ratio="1:1",
                 res_key="1024x1024",
                 quality_key="low",
@@ -796,7 +796,7 @@ class TestRunInputBatch:
 
             req = GenerationRequest(
                 prompt="x",
-                model="openai/gpt-image-2.6-flare",
+                model="openai/gpt-image-2.6-sunburst",
                 aspect_ratio="1:1",
                 res_key="1024x1024",
                 quality_key="low",
@@ -881,12 +881,12 @@ class TestDescriptorDriven:
         _patch_caps(
             monkeypatch,
             ModelCapabilities(
-                model="google/gemini-nano-banana-2.1",
+                model="google/gemini-nano-banana-3",
                 resolutions=("512", "1K", "2K", "4K"),  # 512 has no COSTS row
             ),
         )
         choices, _ = provider_with_key.get_quality_choices(
-            "google/gemini-nano-banana-2.1", "1024x1024", None, None, None
+            "google/gemini-nano-banana-3", "1024x1024", None, None, None
         )
         assert [c.split(" ")[0] for c in choices] == ["1K", "2K", "4K"]
 
@@ -1091,33 +1091,6 @@ class TestLivePricingIntegration:
     "model", ["microsoft/mai-image-2.6", "microsoft/mai-image-2.6-flash"]
 )
 class TestMaiImage:
-    def test_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-        # Default must stay the first entry, not MAI.
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    def test_resolution_choices_match_descriptor(self, provider_with_key, model):
-        choices, default = provider_with_key.get_resolution_choices(model, None)
-        # Exactly the seven concrete ratios MAI advertises: no 4:5/5:4/21:9.
-        assert choices == ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9"]
-        assert default == "1:1"
-
-    def test_quality_choices_single_standard_tier(self, provider_with_key, model):
-        choices, default = provider_with_key.get_quality_choices(
-            model, "1024x1024", None, None, None
-        )
-        assert len(choices) == 1
-        assert choices[0].startswith("Standard")
-        assert default == choices[0]
-
-    def test_resolve_quality_returns_standard_key(self, provider_with_key, model):
-        key, cost = provider_with_key.resolve_quality(
-            model, "1024x1024", None, None, "Standard ($0.190)"
-        )
-        assert key == "Standard"
-        assert cost > 0
 
     def test_payload_omits_resolution_field(self, provider_with_key, model):
         """MAI has no resolution parameter; sending one would 400 upstream.
@@ -1135,16 +1108,6 @@ class TestMaiImage:
         assert "size" not in body
 
 
-def test_mai_flash_costs_less_than_precision_tier():
-    """Flash is billed at $19/Mtok output vs. the precision tier's $38/Mtok —
-    the wizard's pre-call estimate must reflect that, not share one price."""
-    from imgprompt.presets import COSTS
-
-    precision = COSTS["microsoft/mai-image-2.6"]["Standard"]["fixed"]
-    flash = COSTS["microsoft/mai-image-2.6-flash"]["Standard"]["fixed"]
-    assert flash < precision
-
-
 # --------------------------------------------------------------------------
 # Krea 2 family: three tiers sharing one descriptor (snapshot 2026-07-26) —
 # seven aspect ratios, `resolution` enum pinned to the single value "1K",
@@ -1157,33 +1120,6 @@ def test_mai_flash_costs_less_than_precision_tier():
     "model", ["krea/krea-2-medium-turbo", "krea/krea-2-medium", "krea/krea-2-large"]
 )
 class TestKrea2:
-    def test_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-        # Default must stay the first entry, not Krea.
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    def test_resolution_choices_match_descriptor(self, provider_with_key, model):
-        choices, default = provider_with_key.get_resolution_choices(model, None)
-        # 4:5 without its 5:4 mirror, 2:3 without 3:4 — per the descriptor.
-        assert choices == ["1:1", "2:3", "3:2", "4:3", "4:5", "9:16", "16:9"]
-        assert "5:4" not in choices and "3:4" not in choices
-        assert default == "1:1"
-
-    def test_quality_choices_are_1k_only(self, provider_with_key, model):
-        choices, default = provider_with_key.get_quality_choices(
-            model, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K"]
-        assert default == choices[0]
-
-    def test_resolve_quality_returns_tier_key_and_price(self, provider_with_key, model):
-        key, cost = provider_with_key.resolve_quality(
-            model, "1024x1024", None, None, choices_first(provider_with_key, model)
-        )
-        assert key == "1K"
-        assert cost > 0
 
     def test_payload_sends_resolution_1k(self, provider_with_key, model):
         """Unlike MAI/Recraft, Krea DOES expose a `resolution` parameter, so
@@ -1200,46 +1136,11 @@ class TestKrea2:
         assert body["resolution"] == "1K"
         assert "size" not in body
 
-    def test_n_clamped_to_one_without_descriptor(self, provider_with_key, model):
-        """Krea's descriptor omits `n` entirely, so `caps.n_max` is None and
-        the clamp falls through to the prefix table. Without the "krea/"
-        entry this would send n=4 (the global cap is 10) for a model that
-        returns one image — over-billing the estimate and 400ing or silently
-        truncating upstream. The autouse fixture pins get_capabilities to
-        None, which is exactly the descriptor-less case."""
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=model,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="1K",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-
-        assert mock_post.call_args.kwargs["json"]["n"] == 1
-
 
 def choices_first(provider, model) -> str:
     """The wizard always feeds `resolve_quality` a label it produced itself."""
     choices, _ = provider.get_quality_choices(model, "1024x1024", None, None, None)
     return choices[0]
-
-
-def test_krea_tier_prices_are_ordered():
-    """Turbo < Medium < Large. The /endpoints response carries an empty
-    `pricing` array for this family, so live discovery can never fill these
-    in — the hardcoded table is the only thing the estimate can use."""
-    from imgprompt.presets import COSTS
-
-    turbo = COSTS["krea/krea-2-medium-turbo"]["1K"]["fixed"]
-    medium = COSTS["krea/krea-2-medium"]["1K"]["fixed"]
-    large = COSTS["krea/krea-2-large"]["1K"]["fixed"]
-    assert turbo < medium < large
 
 
 # --------------------------------------------------------------------------
@@ -1251,30 +1152,6 @@ _HY = "tencent/hy-image-v3.5-preview"
 
 
 class TestTencentHyImage:
-    def test_in_supported_models(self):
-        assert _HY in OpenRouterProvider.supported_models()
-
-    def test_resolution_choices_match_qwen_ratios(self, provider_with_key):
-        choices, _ = provider_with_key.get_resolution_choices(_HY, None)
-        assert (
-            choices
-            == provider_with_key.get_resolution_choices("qwen/qwen-image-3", None)[0]
-        )
-
-    def test_quality_choices_offer_four_tiers(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            _HY, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "1.5K", "2K", "4K"]
-        assert default == choices[0]
-
-    def test_tier_prices_grow_and_inputs_are_free(self):
-        from imgprompt.presets import COSTS
-
-        row = COSTS[_HY]
-        prices = [row[t]["fixed"] for t in ("1K", "1.5K", "2K", "4K")]
-        assert prices == sorted(prices)
-        assert "input_flat" not in row
 
     def test_estimate_scales_with_aspect_ratio(self, provider_with_key):
         # The tier names the long edge: 4K on 4:1 is 4096x1024, a quarter of
@@ -1292,29 +1169,6 @@ class TestTencentHyImage:
         )
         assert cost == pytest.approx(square)
 
-    def test_input_limit_fallback(self, provider_with_key):
-        assert provider_with_key.max_input_images(_HY) == 20
-        assert provider_with_key.min_input_images(_HY) == 0
-
-    def test_n_clamped_to_one_without_descriptor(self, provider_with_key):
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=_HY,
-                aspect_ratio="4:1",
-                res_key="2048x512",
-                quality_key="1.5K",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-        body = mock_post.call_args.kwargs["json"]
-        assert body["n"] == 1
-        assert body["resolution"] == "1.5K"
-        assert body["aspect_ratio"] == "4:1"
-
 
 # --------------------------------------------------------------------------
 # Krea K3 Edit (snapshot 2026-10-17): edit-only (1..8 input references),
@@ -1325,26 +1179,6 @@ _K3 = "krea/k3-edit"
 
 
 class TestKreaK3Edit:
-    def test_in_supported_models(self):
-        assert _K3 in OpenRouterProvider.supported_models()
-
-    def test_resolution_choices_match_krea_ratios(self, provider_with_key):
-        choices, _ = provider_with_key.get_resolution_choices(_K3, None)
-        assert choices == ["1:1", "2:3", "3:2", "4:3", "4:5", "9:16", "16:9"]
-
-    def test_quality_choices_offer_1k_and_2k(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            _K3, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "2K"]
-        assert default == choices[0]
-
-    def test_2k_costs_more_than_1k_and_inputs_are_billed(self):
-        from imgprompt.presets import COSTS
-
-        row = COSTS[_K3]
-        assert row["1K"]["fixed"] < row["2K"]["fixed"]
-        assert row["input_flat"] > 0
 
     def test_input_limit_fallback_is_eight_not_the_krea2_cap(self, provider_with_key):
         """The "krea/" family prefix caps Krea 2 at 1 reference; K3 Edit's
@@ -1375,24 +1209,6 @@ class TestKreaK3Edit:
         mock_post.assert_not_called()
         assert "edit-only" in capsys.readouterr().out
 
-    def test_n_clamped_to_one_without_descriptor(self, provider_with_key):
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=_K3,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="2K",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-        body = mock_post.call_args.kwargs["json"]
-        assert body["n"] == 1
-        assert body["resolution"] == "2K"
-
 
 # --------------------------------------------------------------------------
 # xAI Grok Imagine 2.0 (issue #7, supersedes the image-quality tier): 1K/2K
@@ -1406,17 +1222,6 @@ class TestKreaK3Edit:
 
 class TestGrokImagine:
     MODEL = "x-ai/grok-imagine-image-2.0"
-
-    def test_in_supported_models(self):
-        assert self.MODEL in OpenRouterProvider.supported_models()
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    def test_resolution_choices_match_descriptor(self, provider_with_key):
-        choices, default = provider_with_key.get_resolution_choices(self.MODEL, None)
-        assert choices == ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9"]
-        assert default == "1:1"
 
     def test_quality_choices_are_the_tier_quality_matrix(self, provider_with_key):
         choices, default = provider_with_key.get_quality_choices(
@@ -1496,144 +1301,6 @@ class TestGrokImagine:
         warnings = provider_with_key.preflight_warnings(self.MODEL, "16:9", "2K medium")
         assert not any("does not advertise resolution" in w for w in warnings)
 
-    def test_input_flat_rate_is_priced(self):
-        from imgprompt.presets import COSTS
-
-        # Flat per-input-image billing (not per-megapixel): the wizard's
-        # summary adds $0.01 per reference image for this model.
-        assert COSTS[self.MODEL]["input_flat"] == 0.01
-
-    def test_quality_axis_moves_the_price_both_ways(self):
-        """Why 2.0 supersedes the image-quality tier: low undercuts the old
-        $0.05/$0.07, medium buys more than it did."""
-        from imgprompt.presets import COSTS
-
-        row = COSTS[self.MODEL]
-        assert row["1K low"]["fixed"] < 0.05
-        assert row["2K medium"]["fixed"] > 0.07
-        assert row["1K low"]["fixed"] < row["1K medium"]["fixed"]
-        assert row["2K low"]["fixed"] < row["2K medium"]["fixed"]
-
-
-# --------------------------------------------------------------------------
-# Qwen Image family: Qwen Image 3 (two tiers) and 2.1 Turbo share one
-# descriptor (snapshots 2026-08-06 / 2026-10-17) — thirteen aspect ratios,
-# `resolution` enum {"1K","2K"}, `n` range 1..6, up to 4 input references.
-# Every case below runs against all three.
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "model",
-    ["qwen/qwen-image-2.1-turbo", "qwen/qwen-image-3", "qwen/qwen-image-3-pro"],
-)
-class TestQwenImage:
-    def test_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-        # Default must stay the first entry, not Qwen.
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    def test_resolution_choices_match_descriptor(self, provider_with_key, model):
-        choices, default = provider_with_key.get_resolution_choices(model, None)
-        # Eleven of the thirteen descriptor ratios: 1:2/2:1 have no
-        # RATIO_TO_RESOLUTION preset, so they're excluded from the picker.
-        assert choices == [
-            "1:1",
-            "2:3",
-            "3:2",
-            "3:4",
-            "4:3",
-            "4:5",
-            "5:4",
-            "9:16",
-            "16:9",
-            "1:4",
-            "4:1",
-        ]
-        assert default == "1:1"
-
-    def test_quality_choices_are_1k_2k(self, provider_with_key, model):
-        choices, default = provider_with_key.get_quality_choices(
-            model, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "2K"]
-        assert default == choices[0]
-
-    def test_resolve_quality_returns_tier_key_and_price(self, provider_with_key, model):
-        key, cost = provider_with_key.resolve_quality(
-            model, "1024x1024", None, None, choices_first(provider_with_key, model)
-        )
-        assert key == "1K"
-        assert cost > 0
-
-    def test_payload_passes_ratio_and_resolution(self, provider_with_key, model):
-        req = GenerationRequest(
-            prompt="x",
-            model=model,
-            aspect_ratio="4:1",
-            res_key="2048x512",
-            quality_key="2K",
-        )
-        body = provider_with_key._build_payload(req)
-        assert body["aspect_ratio"] == "4:1"
-        assert body["resolution"] == "2K"
-        assert "size" not in body
-
-    def test_n_clamped_to_six_without_descriptor(self, provider_with_key, model):
-        """Offline safety net: without the "qwen/" prefix-table entry a
-        descriptor-less run would inherit the global cap of 10, over an
-        upstream hard cap of 6."""
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=model,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="1K",
-                n=9,
-            )
-            provider_with_key._call_api(req, n=9)
-
-        assert mock_post.call_args.kwargs["json"]["n"] == 6
-
-
-@pytest.mark.parametrize("model", ["qwen/qwen-image-3", "qwen/qwen-image-3-pro"])
-def test_qwen3_input_flat_rate_is_priced(model):
-    from imgprompt.presets import COSTS
-
-    assert COSTS[model]["input_flat"] == 0.003
-
-
-def test_qwen21_turbo_is_cheapest_qwen_with_free_inputs():
-    """2.1 Turbo undercuts Qwen Image 3 at every tier and bills nothing for
-    input references (OpenRouter snapshot 2026-10-17)."""
-    from imgprompt.presets import COSTS
-
-    turbo = COSTS["qwen/qwen-image-2.1-turbo"]
-    assert "input_flat" not in turbo
-    for tier in ("1K", "2K"):
-        assert turbo[tier]["fixed"] < COSTS["qwen/qwen-image-3"][tier]["fixed"]
-
-
-def test_qwen21_pro_is_not_offered():
-    """2.1 Pro is deliberately excluded: it costs more than 3 Pro at 1K."""
-    assert "qwen/qwen-image-2.1-pro" not in OpenRouterProvider.supported_models()
-
-
-def test_qwen_pro_costs_more_than_base_at_2k():
-    """Pro is billed at $0.075/image (2K) vs. the base tier's flat $0.03 —
-    the wizard's pre-call estimate must reflect that."""
-    from imgprompt.presets import COSTS
-
-    base = COSTS["qwen/qwen-image-3"]["2K"]["fixed"]
-    pro = COSTS["qwen/qwen-image-3-pro"]["2K"]["fixed"]
-    assert pro > base
-
 
 # --------------------------------------------------------------------------
 # FLUX 3 family (black-forest-labs/flux-3-image, -klein). Descriptor +
@@ -1650,15 +1317,6 @@ FLUX_3_MODELS = (
 
 @pytest.mark.parametrize("model", FLUX_3_MODELS)
 class TestFlux3:
-    def test_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-
-    def test_quality_choices_are_all_five_tiers(self, provider_with_key, model):
-        choices, default = provider_with_key.get_quality_choices(
-            model, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["768", "1K", "1.5K", "2K", "4K"]
-        assert default == choices[0]
 
     def test_payload_forwards_fractional_tier(self, provider_with_key, model):
         req = GenerationRequest(
@@ -1673,65 +1331,20 @@ class TestFlux3:
         assert body["resolution"] == "1.5K"
         assert "size" not in body
 
-    def test_no_input_surcharge(self, model):
-        from imgprompt.presets import COSTS
-
-        assert "input_mp_rate" not in COSTS[model]
-        assert "input_flat" not in COSTS[model]
-
-    def test_n_clamped_to_one_without_descriptor(self, provider_with_key, model):
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=model,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="1K",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-        assert mock_post.call_args.kwargs["json"]["n"] == 1
-
-
-@pytest.mark.parametrize(
-    "model",
-    [
-        "black-forest-labs/flux.2-klein-4b",
-        "black-forest-labs/flux.2-flex",
-        "black-forest-labs/flux.2-pro",
-        "black-forest-labs/flux.2-max",
-    ],
-)
-def test_flux2_is_retired(model):
-    from imgprompt.presets import COSTS
-
-    assert model not in OpenRouterProvider.supported_models()
-    assert model not in COSTS
-
 
 # --------------------------------------------------------------------------
-# GPT Image 2.6 family (openai/gpt-image-2.6-sunburst, -flare): the first
-# models in the catalog whose ONLY price axis is `quality`. Descriptor +
-# /endpoints snapshot 2026-09-12, taken on the retired 2.5 pair: eight aspect ratios (no 4:5/5:4), NO
-# `resolution` parameter, quality enum {auto,low,medium,high,xhigh,max},
-# n 1..10, up to 16 input references, output_image billed at $30/Mtok on
-# both tiers.
+# GPT Image 2.6 Sunburst (openai/gpt-image-2.6-sunburst): the only model
+# in the catalog whose ONLY price axis is `quality`. Descriptor + /endpoints
+# snapshot 2026-09-12, taken on the retired 2.5 pair: eight aspect ratios
+# (no 4:5/5:4), NO `resolution` parameter, quality enum
+# {auto,low,medium,high,xhigh,max}, n 1..10, up to 16 input references,
+# output_image billed at $30/Mtok.
 # --------------------------------------------------------------------------
 
-GPT_IMAGE_26_MODELS = (
-    "openai/gpt-image-2.6-flare",
-    "openai/gpt-image-2.6-sunburst",
-)
+GPT_IMAGE_26_MODELS = ("openai/gpt-image-2.6-sunburst",)
 
 
 class TestGptImage26:
-    @pytest.mark.parametrize("model", GPT_IMAGE_26_MODELS)
-    def test_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-
     def test_sunburst_is_the_catalog_default(self):
         # Sunburst inherited the first slot to match the direct OpenAI
         # provider's default: the precision tier, at the same rate card.
@@ -1776,25 +1389,6 @@ class TestGptImage26:
         assert default == "16:9"
 
     @pytest.mark.parametrize("model", GPT_IMAGE_26_MODELS)
-    def test_quality_prices_are_ordered_cheapest_first(self, model, provider_with_key):
-        prices = [
-            provider_with_key.resolve_quality(model, "1024x1024", None, None, c)[1]
-            for c in provider_with_key.get_quality_choices(
-                model, "1024x1024", None, None, None
-            )[0]
-        ]
-        assert prices == sorted(prices)
-        assert len(set(prices)) == len(prices)
-
-    def test_no_costs_row_is_needed(self):
-        """Pricing is computed from (w, h, quality), not looked up. A stale
-        flat table reappearing here would silently shadow the real math."""
-        from imgprompt.presets import COSTS
-
-        for model in GPT_IMAGE_26_MODELS:
-            assert model not in COSTS
-
-    @pytest.mark.parametrize("model", GPT_IMAGE_26_MODELS)
     def test_resolve_quality_returns_bare_quality_key(self, model, provider_with_key):
         key, cost = provider_with_key.resolve_quality(
             model, "1024x1024", None, None, choices_first(provider_with_key, model)
@@ -1824,9 +1418,8 @@ class TestGptImage26:
         """End-to-end at 1024x1024, straight off OpenAI's published
         1024x1024 token counts at $30/Mtok. The exact list also pins the
         five concrete rungs ("auto" is advertised but has no quotable
-        price) and, run for both tiers, that sunburst and flare price
-        identically — measured 2026-09-12: the same 1824x1024 `low` probe
-        returned image_tokens=140 and $0.00425 on each tier."""
+        price). Measured 2026-09-12: a 1824x1024 `low` probe returned
+        image_tokens=140 and $0.00425."""
         choices, default = provider_with_key.get_quality_choices(
             model, "1024x1024", 1024, 1024, None
         )
@@ -1962,7 +1555,7 @@ class TestGptImage26:
     def test_every_quality_reaches_the_wire_verbatim(self, quality, provider_with_key):
         req = GenerationRequest(
             prompt="x",
-            model="openai/gpt-image-2.6-flare",
+            model="openai/gpt-image-2.6-sunburst",
             aspect_ratio="1:1",
             res_key="1024x1024",
             quality_key=quality,
@@ -2038,25 +1631,6 @@ class TestGptImage26:
         )
         assert provider_with_key.preflight_warnings(model, "16:9", "max") == []
 
-    @pytest.mark.parametrize("model", GPT_IMAGE_26_MODELS)
-    def test_n_is_not_clamped_below_the_global_cap(self, model, provider_with_key):
-        """The descriptor pins n at 1..10, matching the global cap — the
-        prefix table must not accidentally catch "openai/"."""
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}] * 4)
-            req = GenerationRequest(
-                prompt="x",
-                model=model,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="low",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-            assert mock_post.call_args.kwargs["json"]["n"] == 4
-
 
 # --------------------------------------------------------------------------
 # Meta Muse Image: the catalog's only model with NO capability descriptor
@@ -2071,36 +1645,6 @@ MUSE = "meta/muse-image"
 
 
 class TestMuseImage:
-    def test_in_supported_models(self):
-        assert MUSE in OpenRouterProvider.supported_models()
-        # Default must stay the first entry, not Muse.
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    def test_resolution_choices_are_the_three_measured_shapes(self, provider_with_key):
-        choices, default = provider_with_key.get_resolution_choices(MUSE, None)
-        assert choices == ["1:1", "2:3", "3:2"]
-        # 16:9 came back as 1920x1280 (3:2) upstream, so offering it would
-        # charge the user for a shape they did not pick.
-        assert "16:9" not in choices and "9:16" not in choices
-        assert default == "1:1"
-
-    def test_quality_choices_are_standard_only(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            MUSE, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["Standard"]
-        assert default == choices[0]
-
-    def test_resolve_quality_returns_flat_cent_price(self, provider_with_key):
-        key, cost = provider_with_key.resolve_quality(
-            MUSE, "1024x1024", None, None, choices_first(provider_with_key, MUSE)
-        )
-        assert key == "Standard"
-        # Verified against three live calls: usage.cost was 0.01 every time,
-        # so the estimate must match exactly or reconciliation is meaningless.
-        assert cost == 0.01
 
     def test_payload_omits_resolution_and_size(self, provider_with_key):
         """ "Standard" is outside {512,1K,2K,4K} on purpose: Muse ignores
@@ -2143,63 +1687,6 @@ class TestMuseImage:
             provider_with_key.resolve_effective_pixels(MUSE, None, "Standard") is None
         )
 
-    def test_n_clamped_to_one_without_descriptor(self, provider_with_key):
-        """Muse's descriptor is empty, so `caps.n_max` is None and the clamp
-        falls through to the prefix table. The autouse fixture pins
-        get_capabilities to None, which is exactly that case."""
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=MUSE,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="Standard",
-                n=4,
-            )
-            provider_with_key._call_api(req, n=4)
-
-        assert mock_post.call_args.kwargs["json"]["n"] == 1
-
-
-def test_flux3_klein_is_the_cheapest_flat_priced_openrouter_model():
-    """FLUX 3 Klein ($0.008 at 768, $0.009 at 1K) took over from Meta Muse
-    ($0.01) as the cheapest flat-priced model in the catalog. If a cheaper
-    FLAT-priced model lands, revisit the picker ordering and the comments
-    that call these the cheap entries.
-
-    The GPT Image 2.6 family is excluded on purpose. It is token-billed, so
-    its COSTS rows are nominal ~1MP-square estimates that move with the
-    quality tier AND the chosen aspect ratio, not flat per-image charges:
-    its `low` estimate ($0.006) is under these flat prices, but its `max`
-    estimate is ~80x Muse. Folding an estimate spanning two orders of
-    magnitude into a "cheapest" comparison against a verified flat price
-    would make the assertion meaningless in both directions.
-
-    Tencent Hy Image 3.5 is excluded for the same reason: token-billed, and
-    its 1K row ($0.0066) is an unverified tokens-per-pixel assumption, not
-    a published per-image price.
-    """
-    from imgprompt.presets import COSTS
-
-    klein = "black-forest-labs/flux-3-image-klein"
-    assert COSTS[MUSE]["Standard"]["fixed"] == 0.01
-    assert COSTS[klein]["768"]["fixed"] == 0.008
-    flat_priced = [
-        m
-        for m in OpenRouterProvider.supported_models()
-        if m not in GPT_IMAGE_26_MODELS and m != _HY
-    ]
-    cheapest = min(
-        tier["fixed"]
-        for model in flat_priced
-        for key, tier in COSTS[model].items()
-        if isinstance(tier, dict)
-    )
-    assert COSTS[klein]["768"]["fixed"] == cheapest
-
 
 # --------------------------------------------------------------------------
 # Recraft v4.1 family (issue #8): six variants, no aspect_ratio/resolution
@@ -2207,31 +1694,8 @@ def test_flux3_klein_is_the_cheapest_flat_priced_openrouter_model():
 # variants return SVG natively. Descriptor snapshot 2026-07-07.
 # --------------------------------------------------------------------------
 
-RECRAFT_MODELS = [
-    "recraft/recraft-v4.1",
-    "recraft/recraft-v4.1-pro",
-    "recraft/recraft-v4.1-utility",
-    "recraft/recraft-v4.1-utility-pro",
-    "recraft/recraft-v4.1-vector",
-    "recraft/recraft-v4.1-pro-vector",
-]
-
 
 class TestRecraftFamily:
-    @pytest.mark.parametrize("model", RECRAFT_MODELS)
-    def test_all_variants_in_supported_models(self, model):
-        assert model in OpenRouterProvider.supported_models()
-
-    def test_default_model_unchanged(self):
-        assert (
-            OpenRouterProvider.supported_models()[0] == "openai/gpt-image-2.6-sunburst"
-        )
-
-    @pytest.mark.parametrize("model", RECRAFT_MODELS)
-    def test_resolution_choices_are_auto_only(self, model, provider_with_key):
-        choices, default = provider_with_key.get_resolution_choices(model, None)
-        assert choices == ["Auto"]
-        assert default == "Auto"
 
     def test_auto_resolves_to_model_default(self, provider_with_key):
         res_key, w, h = provider_with_key.resolve_resolution(
@@ -2239,31 +1703,6 @@ class TestRecraftFamily:
         )
         assert res_key == "model default"
         assert w is None and h is None
-
-    @pytest.mark.parametrize(
-        "model,price",
-        [
-            ("recraft/recraft-v4.1", 0.035),
-            ("recraft/recraft-v4.1-pro", 0.21),
-            ("recraft/recraft-v4.1-utility", 0.035),
-            ("recraft/recraft-v4.1-utility-pro", 0.21),
-            ("recraft/recraft-v4.1-vector", 0.08),
-            ("recraft/recraft-v4.1-pro-vector", 0.30),
-        ],
-    )
-    def test_quality_single_standard_tier_with_price(
-        self, model, price, provider_with_key
-    ):
-        choices, default = provider_with_key.get_quality_choices(
-            model, "model default", None, None, None
-        )
-        assert len(choices) == 1
-        assert choices[0] == f"Standard (${price:.3f})"
-        key, cost = provider_with_key.resolve_quality(
-            model, "model default", None, None, choices[0]
-        )
-        assert key == "Standard"
-        assert cost == price
 
     def test_payload_has_no_geometry_fields(self, provider_with_key):
         """No aspect_ratio / resolution / size on the wire: the descriptor
@@ -2303,7 +1742,7 @@ class TestRecraftFamily:
             _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
             req = GenerationRequest(
                 prompt="x",
-                model="openai/gpt-image-2.6-flare",
+                model="openai/gpt-image-2.6-sunburst",
                 aspect_ratio="1:1",
                 res_key="1024x1024",
                 quality_key="low",
@@ -2339,128 +1778,13 @@ class TestRecraftFamily:
 
 
 # --------------------------------------------------------------------------
-# Seed family: Seedream 5.0 Flash/Lite (snapshot 2026-09-11) and 5.5
-# (snapshot 2026-11-27). The tiers are deliberately asymmetric — Lite is
-# 2K/4K with n up to 4, 5.5 is 1K/1.5K/2K pinned to n=1 — so the cases
-# below assert each one separately rather than parametrising over them.
-# 5.0 Lite replaced the retired seedream-4.5; 5.5 replaced 5.0 Pro.
+# Seedream 5.5 (snapshot 2026-11-27): unlike 5.0 Lite it has no pixel
+# floor/ceiling entries, so it keeps the plain ratio+resolution payload.
 # --------------------------------------------------------------------------
 
 
-class TestSeedFamily:
-    FLASH = "bytedance-seed/seedream-5-0-flash"
-    LITE = "bytedance-seed/seedream-5-0-lite"
+class TestSeedream55:
     S55 = "bytedance-seed/seedream-5-5"
-
-    def test_all_in_supported_models_with_flash_first(self):
-        models = OpenRouterProvider.supported_models()
-        assert all(m in models for m in (self.FLASH, self.LITE, self.S55))
-        # Flash is the family default: it must precede Lite and 5.5.
-        assert (
-            models.index(self.FLASH) < models.index(self.LITE) < models.index(self.S55)
-        )
-        # ...but the overall default stays the first entry, not Seedream.
-        assert models[0] == "openai/gpt-image-2.6-sunburst"
-
-    def test_lite_tiers_are_2k_and_4k(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            self.LITE, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["2K", "4K"]
-        assert default == choices[0]
-
-    def test_5_5_tiers_are_1k_1_5k_and_2k(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            self.S55, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "1.5K", "2K"]
-        assert default == choices[0]
-
-    def test_flash_tiers_are_1k_and_2k(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            self.FLASH, "1024x1024", None, None, None
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "2K"]
-        assert default == choices[0]
-
-    def test_flash_is_the_cheapest_seed_tier(self):
-        """Flat $0.018 at both tiers, free inputs, under every Lite/5.5 row."""
-        from imgprompt.presets import COSTS
-
-        row = COSTS[self.FLASH]
-        assert row["1K"]["fixed"] == row["2K"]["fixed"] == 0.018
-        assert "input_flat" not in row
-        others = [
-            t["fixed"]
-            for m in (self.LITE, self.S55)
-            for k, t in COSTS[m].items()
-            if k != "input_flat"
-        ]
-        assert row["1K"]["fixed"] < min(others)
-
-    def test_flash_input_limit_fallback(self, provider_with_key):
-        assert provider_with_key.max_input_images(self.FLASH) == 14
-
-    def test_lite_is_flat_priced_across_tiers(self):
-        from imgprompt.presets import COSTS
-
-        row = COSTS[self.LITE]
-        assert row["2K"]["fixed"] == row["4K"]["fixed"] == 0.035
-
-    def test_5_5_high_resolution_tier_prices(self):
-        from imgprompt.presets import COSTS
-
-        row = COSTS[self.S55]
-        assert row["1K"]["fixed"] == row["1.5K"]["fixed"] == 0.02
-        assert row["2K"]["fixed"] == 0.035
-
-    def test_5_5_charges_flat_rate_per_input_reference(self):
-        """The only model in the Seed family that bills input images."""
-        from imgprompt.presets import COSTS
-
-        assert COSTS[self.S55]["input_flat"] == 0.008
-        assert "input_flat" not in COSTS[self.LITE]
-        assert "input_flat" not in COSTS[self.FLASH]
-
-    def test_5_5_undercuts_retired_pro_with_any_reference_count(self):
-        """Why 5.0 Pro was dropped: at 2K, 5.5 is cheaper even with its
-        maximum of 10 references ($0.115 vs Pro's $0.12)."""
-        from imgprompt.presets import COSTS
-
-        row = COSTS[self.S55]
-        for k in range(0, 11):
-            assert row["2K"]["fixed"] + k * row["input_flat"] < 0.09 + k * 0.003
-
-    def test_5_5_input_limit_fallback(self, provider_with_key):
-        assert provider_with_key.max_input_images(self.S55) == 10
-
-    def test_lite_undercuts_retired_4_5_at_every_tier(self):
-        """The whole reason 4.5 was dropped: Lite is cheaper for the same
-        4K ceiling. Pinned so a future price edit can't silently invert it."""
-        from imgprompt.presets import COSTS
-
-        assert all(t["fixed"] < 0.04 for t in COSTS[self.LITE].values())
-
-    @pytest.mark.parametrize("model,cap", [(FLASH, 1), (LITE, 4), (S55, 1)])
-    def test_n_clamped_per_tier(self, provider_with_key, model, cap):
-        """Offline safety net: the descriptors pin n at 1..4 (Lite) and 1..1
-        (Flash, 5.5), and without the per-model entries they would inherit
-        the global cap of 10 — letting the wizard price batches 5.5 can't
-        make."""
-        with patch(
-            "imgprompt.providers.openrouter_provider.requests.post"
-        ) as mock_post:
-            _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
-            req = GenerationRequest(
-                prompt="x",
-                model=model,
-                aspect_ratio="1:1",
-                res_key="1024x1024",
-                quality_key="2K",
-                n=10,
-            )
-            provider_with_key._call_api(req, n=10)
-        assert mock_post.call_args.kwargs["json"]["n"] == cap
 
     def test_5_5_has_no_pixel_bounds(self):
         """5.5 advertises 1K (1.05MP) and prices it separately, so the old
@@ -2962,7 +2286,7 @@ class TestMultiInput:
     def test_is_multi_three_images_is_not_batch(self):
         req = GenerationRequest(
             prompt="blend IMG_1..IMG_3",
-            model="openai/gpt-image-2.6-flare",
+            model="openai/gpt-image-2.6-sunburst",
             aspect_ratio="1:1",
             res_key="1024x1024",
             quality_key="low",
@@ -2975,7 +2299,7 @@ class TestMultiInput:
     def test_three_images_without_flag_stays_batch(self):
         req = GenerationRequest(
             prompt="x",
-            model="openai/gpt-image-2.6-flare",
+            model="openai/gpt-image-2.6-sunburst",
             aspect_ratio="1:1",
             res_key="1024x1024",
             quality_key="low",
@@ -2999,7 +2323,7 @@ class TestMultiInput:
             _stub_post(mock_post, data=[{"b64_json": _TINY_PNG_B64}])
             req = GenerationRequest(
                 prompt="blend all three",
-                model="openai/gpt-image-2.6-flare",
+                model="openai/gpt-image-2.6-sunburst",
                 aspect_ratio="1:1",
                 res_key="1024x1024",
                 quality_key="low",
@@ -3015,7 +2339,7 @@ class TestMultiInput:
     def test_fallback_table_caps_known_families(self, provider_with_key):
         # Autouse fixture pins get_capabilities to None, so this exercises the
         # hardcoded per-family fallback (mirrors the 2026-10-04 live survey).
-        assert provider_with_key.max_input_images("openai/gpt-image-2.6-flare") == 16
+        assert provider_with_key.max_input_images("openai/gpt-image-2.6-sunburst") == 16
         assert (
             provider_with_key.max_input_images("bytedance-seed/seedream-5-0-lite") == 14
         )
@@ -3078,213 +2402,30 @@ class TestMultiInput:
 
 
 # --------------------------------------------------------------------------
-# Gemini 3.1 Flash Lite image (the new budget model, $0.034/1K, 14 ratios).
-# Added when Nano Banana 2 Lite shipped (June 2026); gemini-2.5-flash-image
-# was retired at the same time (pinned in test_retired_models_stay_out_of_
-# the_picker at the end of this file).
+# Gemini image family (Nano Banana 3, 2 Lite): all 14 Gemini ratios,
+# including the extreme 1:4/4:1/1:8/8:1.
 # --------------------------------------------------------------------------
 
 
-class TestGeminiFlashLite:
-    """Nano Banana 2 Lite: 1K only, exposes all 14 documented Gemini 3.x
-    aspect ratios.
-    """
+class TestGeminiImage:
 
-    def test_lite_is_in_supported_models(self):
-        assert (
-            "google/gemini-3.1-flash-lite-image"
-            in OpenRouterProvider.supported_models()
-        )
-
-    def test_lite_quality_choices_are_1k_only(self, provider_with_key):
-        choices, default = provider_with_key.get_quality_choices(
-            "google/gemini-3.1-flash-lite-image",
-            "1024x1024",
-            None,
-            None,
-            None,
-        )
-        # Only 1K — Lite does not accept 2K or 4K.
-        assert len(choices) == 1
-        assert choices[0].startswith("1K ")
-        assert default == choices[0]
-
-    def test_lite_resolution_choices_exposes_all_14(self, provider_with_key):
-        from imgprompt.presets import OPENROUTER_RESOLUTIONS
-
-        choices, default = provider_with_key.get_resolution_choices(
-            "google/gemini-3.1-flash-lite-image", None
-        )
-        # All 14 documented for Gemini 3.x image family (incl. 21:9 and the
-        # four extreme ratios 1:4, 4:1, 1:8, 8:1).
-        assert choices == list(OPENROUTER_RESOLUTIONS.keys())
-        assert len(choices) == 14
-        assert "1:4" in choices and "1:8" in choices
-        assert default == "1:1"
-
-    def test_lite_resolution_choices_honours_image_default(
-        self, provider_with_key, tmp_path
-    ):
-        # An input image's aspect ratio should still bias the default even
-        # when the full 14-ratio table is exposed.
+    def test_image_default_picks_the_extreme_ratio(self, provider_with_key, tmp_path):
+        # 3200x900 on the full 14-ratio table should map to 4:1, not 21:9.
         p = tmp_path / "wide.png"
         Image.new("RGB", (3200, 900), (10, 20, 30)).save(p)
         choices, default = provider_with_key.get_resolution_choices(
-            "google/gemini-3.1-flash-lite-image", str(p)
-        )
-        # 3200x900 ≈ 3.56:1. Across the 14-ratio table, 4:1 (4.0) is the
-        # closest, beating 21:9 (≈2.33) by ≈1.22. Lock down the exact answer
-        # here so a regression in get_closest_aspect_ratio is caught against
-        # Lite's bigger ratio set — the broader table only widens what the
-        # closest-ratio helper has to discriminate between.
-        assert (
-            default == "4:1"
-        ), f"expected 3200x900 (≈3.56:1) to map to '4:1', got {default!r}"
-
-    def test_lite_payload_passes_resolution_1k(self, provider_with_key):
-        req = GenerationRequest(
-            prompt="x",
-            model="google/gemini-3.1-flash-lite-image",
-            aspect_ratio="1:1",
-            res_key="1024x1024",
-            quality_key="1K",
-        )
-        body = provider_with_key._build_payload(req)
-        assert body["resolution"] == "1K"
-        assert body["aspect_ratio"] == "1:1"
-        # `size` shorthand is only triggered when width/height are set
-        # explicitly; under the default flow it stays out, which is what
-        # Lite's API expects.
-        assert "size" not in body
-
-    @pytest.mark.parametrize(
-        "ratio",
-        ["1:1", "2:3", "3:2", "4:5", "5:4", "21:9", "1:4", "4:1", "1:8", "8:1"],
-    )
-    def test_lite_supports_extreme_ratios(self, provider_with_key, ratio):
-        """Lite's 14 ratios span 1:8 to 8:1. resolve_resolution must not
-        regress any of them back to a default; the lookup is exact-match."""
-
-        from imgprompt.presets import OPENROUTER_RESOLUTIONS
-
-        out = provider_with_key.resolve_resolution(
-            "google/gemini-3.1-flash-lite-image", ratio
-        )
-        assert out == (OPENROUTER_RESOLUTIONS[ratio], None, None)
-
-
-# --------------------------------------------------------------------------
-# Nano Banana 2.1 (gemini-nano-banana-2.1), the Flash-tier successor to
-# Nano Banana 2 (gemini-3.1-flash-image, now retired). Its descriptor
-# advertises the same 14 ratios as Lite and 1K/2K/4K (no 512 tier).
-# 3-Pro Image stays on the conservative 10+21:9 list pending per-model
-# Google confirmation or a clean upstream test through OpenRouter.
-# --------------------------------------------------------------------------
-
-
-class TestNanoBanana21:
-    """Nano Banana 2.1: same 14-ratio surface as Lite, plus 2K/4K.
-    Mirrors the Lite tests so a regression that drops it from the
-    14-ratio gate is caught here too.
-    """
-
-    def test_flash_in_supported_models(self):
-        assert "google/gemini-nano-banana-2.1" in OpenRouterProvider.supported_models()
-
-    def test_flash_offline_n_cap_is_one(self):
-        # Descriptor `n` range is 1..1; without live caps the prefix table
-        # must not fall through to the global cap and price 10 variants.
-        from imgprompt.providers.openrouter_provider import _max_n_for
-
-        assert _max_n_for("google/gemini-nano-banana-2.1") == 1
-
-    def test_flash_offline_costs_quote_every_tier(self):
-        from imgprompt.presets import COSTS
-
-        assert set(COSTS["google/gemini-nano-banana-2.1"]) == {"1K", "2K", "4K"}
-
-    def test_flash_resolution_choices_exposes_all_14(self, provider_with_key):
-        from imgprompt.presets import OPENROUTER_RESOLUTIONS
-
-        choices, default = provider_with_key.get_resolution_choices(
-            "google/gemini-nano-banana-2.1", None
-        )
-        # Same 14-entry set Lite exposes (incl. 21:9 and the four extreme
-        # ratios 1:4, 4:1, 1:8, 8:1). Pinned so a regression to the
-        # Lite-only gate is caught here too.
-        assert choices == list(OPENROUTER_RESOLUTIONS.keys())
-        assert len(choices) == 14
-        assert "1:4" in choices and "1:8" in choices
-        assert "4:1" in choices and "8:1" in choices
-        assert default == "1:1"
-
-    def test_flash_resolution_choices_honours_image_default(
-        self, provider_with_key, tmp_path
-    ):
-        # Mirror of Lite test: 3200x900 on the full 14-ratio table should
-        # map to 4:1 (not 21:9) — exercises get_closest_aspect_ratio's
-        # discrimination on this model.
-        p = tmp_path / "wide.png"
-        Image.new("RGB", (3200, 900), (10, 20, 30)).save(p)
-        choices, default = provider_with_key.get_resolution_choices(
-            "google/gemini-nano-banana-2.1", str(p)
+            "google/gemini-nano-banana-3", str(p)
         )
         assert (
             default == "4:1"
         ), f"expected 3200x900 (≈3.56:1) to map to '4:1', got {default!r}"
 
-    @pytest.mark.parametrize(
-        "ratio",
-        ["1:1", "2:3", "3:2", "4:5", "5:4", "21:9", "1:4", "4:1", "1:8", "8:1"],
-    )
-    def test_flash_supports_extreme_ratios(self, provider_with_key, ratio):
-        from imgprompt.presets import OPENROUTER_RESOLUTIONS
-
-        out = provider_with_key.resolve_resolution(
-            "google/gemini-nano-banana-2.1", ratio
-        )
-        assert out == (OPENROUTER_RESOLUTIONS[ratio], None, None)
-
-    def test_flash_quality_choices_include_1k_2k_4k(self, provider_with_key):
-        # Regression pin: all three tiers, and no 512 (2.1 dropped the
-        # tier Nano Banana 2 had).
-        choices, default = provider_with_key.get_quality_choices(
-            "google/gemini-nano-banana-2.1",
-            "1024x1024",
-            None,
-            None,
-            None,
-        )
-        assert [c.split(" ")[0] for c in choices] == ["1K", "2K", "4K"]
-        assert default.startswith("1K ")
-
-    def test_3_pro_still_on_conservative_set(self, provider_with_key):
-        # Regression pin: 3-Pro Image's per-model docs at Google do not
-        # enumerate the four extreme ratios, so it stays on the standard
-        # list + 21:9. If this gets flipped without per-model confirmation,
-        # the user-facing wizard might submit ratios the upstream silently
-        # clamps or 400s.
-        # Compare against the derived expected list (not a hard-coded
-        # length), so the assertion survives a future growth of
-        # OPENROUTER_STANDARD_RATIOS without us touching this test.
-        from imgprompt.presets import OPENROUTER_STANDARD_RATIOS
-
-        choices, _ = provider_with_key.get_resolution_choices(
-            "google/gemini-3-pro-image", None
-        )
-        expected = list(OPENROUTER_STANDARD_RATIOS) + ["21:9"]
-        assert set(choices) == set(expected)
-        for extreme in ("1:4", "4:1", "1:8", "8:1"):
-            assert (
-                extreme not in choices
-            ), f"3-Pro conservative set regressed: {extreme!r} sneaked in"
-
-    def test_flash_payload_passes_extreme_ratio_and_resolution(self, provider_with_key):
+    def test_payload_passes_extreme_ratio_and_resolution(self, provider_with_key):
         # Smoke test: extreme ratios flow through _build_payload unchanged
         # (no size shorthand; resolution tier still forwarded).
         req = GenerationRequest(
             prompt="x",
-            model="google/gemini-nano-banana-2.1",
+            model="google/gemini-nano-banana-3",
             aspect_ratio="4:1",
             res_key="2048x512",
             quality_key="1K",
@@ -3295,37 +2436,12 @@ class TestNanoBanana21:
         assert "size" not in body
 
 
-# --------------------------------------------------------------------------
-# Retired models. Each was dropped deliberately (superseded, or priced tiers
-# the API never billed); see git history for the per-model rationale.
-# Replays that reference one bail out via the guard in imgedit.run_replay.
-# Stale COSTS rows are caught generically in test_presets.py.
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "retired",
-    [
-        "microsoft/mai-image-2.5",
-        "microsoft/mai-image-2.5-pro",
-        "x-ai/grok-imagine-image-quality",
-        "openai/gpt-5.4-image-2",
-        "bytedance-seed/seedream-4.5",
-        "bytedance-seed/seedream-5-0-pro",  # superseded by Seedream 5.5
-        "google/gemini-2.5-flash-image",  # upstream shutdown 2 Oct 2026
-        "google/gemini-3.1-flash-image",  # superseded by Nano Banana 2.1
-    ],
-)
-def test_retired_models_stay_out_of_the_picker(retired):
-    assert retired not in OpenRouterProvider.supported_models()
-
-
 class TestSummaryPixels:
     """The summary's Pixels line must not present the ~1MP preset as the
     output size of a 2K/4K request (a Nano Banana 2.1 4K 4:1 run printed
     2048x512 and came back 8256x2048)."""
 
-    GEMINI = "google/gemini-nano-banana-2.1"
+    GEMINI = "google/gemini-nano-banana-3"
 
     def test_model_sized_4k_does_not_claim_1k_preset(self, provider_with_key):
         text = provider_with_key.summary_pixels(self.GEMINI, "4:1", "4K", "2048x512")

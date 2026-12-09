@@ -15,7 +15,7 @@ from imgprompt.providers.openrouter_provider import OpenRouterProvider
 def request(fmt="svg", **changes):
     values = dict(
         prompt="A bakery logo",
-        model="gpt-image-2.6-flare",
+        model="gpt-image-2.6-sunburst",
         aspect_ratio="1:1",
         res_key="1024x1024",
         quality_key="low",
@@ -25,10 +25,9 @@ def request(fmt="svg", **changes):
     return GenerationRequest(**values)
 
 
-@pytest.mark.parametrize("tier", ["flare", "sunburst"])
-def test_formats_depend_on_route_and_inputs(tier):
+def test_formats_depend_on_route_and_inputs():
     direct = OpenAIProvider()
-    model = f"gpt-image-2.6-{tier}"
+    model = "gpt-image-2.6-sunburst"
     assert "svg" in direct.get_output_formats(model)
     assert "svg" not in direct.get_output_formats(model, True)
     router = OpenRouterProvider.__new__(OpenRouterProvider)
@@ -52,7 +51,7 @@ def test_invalid_svg_rejected_before_network(changes):
 def test_openrouter_svg_rejected():
     router = OpenRouterProvider.__new__(OpenRouterProvider)
     with pytest.raises(ValueError):
-        router.validate_output(request(model="openai/gpt-image-2.6-flare"))
+        router.validate_output(request(model="openai/gpt-image-2.6-sunburst"))
 
 
 @pytest.mark.parametrize("fmt", ["svg", "gif"])
@@ -112,11 +111,13 @@ def test_openai_edit_forwards_format_and_animation_fields(monkeypatch, batch):
         assert call.kwargs["size"] == "auto"
 
 
-@pytest.mark.parametrize("tier", ["flare", "sunburst"])
-def test_openrouter_gif_payload(tier):
+def test_openrouter_gif_payload():
     provider = OpenRouterProvider.__new__(OpenRouterProvider)
     req = request(
-        "gif", model=f"openai/gpt-image-2.6-{tier}", res_key="auto", aspect_ratio="Auto"
+        "gif",
+        model="openai/gpt-image-2.6-sunburst",
+        res_key="auto",
+        aspect_ratio="Auto",
     )
     payload = provider._build_payload(req)
     assert payload["output_format"] == "gif"
@@ -168,7 +169,7 @@ def test_wizard_persists_selected_format(monkeypatch, fmt, capsys):
     monkeypatch.setattr("sys.argv", ["imgedit.py", "--free", "--no-preview"])
     monkeypatch.setattr(imgedit, "PROVIDER_MAP", {"OpenAI": Provider})
     monkeypatch.setattr(imgedit, "step_provider", lambda: "OpenAI")
-    monkeypatch.setattr(imgedit, "step_model", lambda p: "gpt-image-2.6-flare")
+    monkeypatch.setattr(imgedit, "step_model", lambda p: "gpt-image-2.6-sunburst")
     monkeypatch.setattr(
         imgedit, "step_resolution", lambda *a: ("1:1", "1024x1024", 1024, 1024)
     )
@@ -205,7 +206,7 @@ def test_back_from_gif_restores_still_geometry(monkeypatch):
     monkeypatch.setattr("sys.argv", ["imgedit.py", "--free", "--no-preview"])
     monkeypatch.setattr(imgedit, "PROVIDER_MAP", {"OpenAI": Provider})
     monkeypatch.setattr(imgedit, "step_provider", lambda: "OpenAI")
-    monkeypatch.setattr(imgedit, "step_model", lambda p: "gpt-image-2.6-flare")
+    monkeypatch.setattr(imgedit, "step_model", lambda p: "gpt-image-2.6-sunburst")
     monkeypatch.setattr(
         imgedit, "step_resolution", lambda *a: ("1:1", "1024x1024", 1024, 1024)
     )
@@ -229,3 +230,36 @@ def test_back_from_gif_restores_still_geometry(monkeypatch):
         1024,
         1024,
     )
+
+
+def test_single_model_provider_skips_model_step(monkeypatch, capsys):
+    import imgedit
+
+    def select(*a, **k):
+        raise AssertionError("a one-model provider must not prompt for a model")
+
+    monkeypatch.setattr(imgedit.questionary, "select", select)
+    assert imgedit.step_model(OpenAIProvider()) == "gpt-image-2.6-sunburst"
+    assert "Model: gpt-image-2.6-sunburst" in capsys.readouterr().out
+
+
+def test_back_from_resolution_on_single_model_returns_to_provider(monkeypatch):
+    # The model step is skipped for OpenAI, so BACK from the resolution step
+    # must reach the provider step instead of bouncing straight forward.
+    import imgedit
+
+    providers = iter(["OpenAI", imgedit.BACK_OPTION])
+    calls = []
+
+    def step_provider():
+        calls.append("provider")
+        return next(providers)
+
+    monkeypatch.setattr("sys.argv", ["imgedit.py", "--free", "--no-preview"])
+    monkeypatch.setattr(imgedit, "PROVIDER_MAP", {"OpenAI": OpenAIProvider})
+    monkeypatch.setattr(imgedit, "step_provider", step_provider)
+    monkeypatch.setattr(
+        imgedit, "step_resolution", lambda *a: (imgedit.BACK_OPTION, None, None, None)
+    )
+    imgedit.main()
+    assert calls == ["provider", "provider"]

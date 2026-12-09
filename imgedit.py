@@ -54,12 +54,10 @@ from imgprompt.history import save_last_generation, load_last_generation
 from imgprompt.providers.base import GenerationRequest
 from imgprompt.providers.openai_provider import OpenAIProvider
 from imgprompt.providers.openrouter_provider import OpenRouterProvider
-from imgprompt.providers.ovh_provider import OVHProvider
 
 PROVIDER_MAP = {
     OpenAIProvider.provider_name(): OpenAIProvider,
     OpenRouterProvider.provider_name(): OpenRouterProvider,
-    OVHProvider.provider_name(): OVHProvider,
 }
 
 
@@ -299,13 +297,6 @@ def run_replay(
     provider_cls = PROVIDER_MAP.get(provider)
     if provider_cls is None:
         print(f"Error: unknown provider in saved generation: {provider}")
-        if provider == "Google":
-            # The direct Google provider was removed; Gemini models are
-            # reachable only through OpenRouter now.
-            print(
-                "The direct Google provider has been removed; run the wizard "
-                "again and pick a Gemini model under OpenRouter."
-            )
         sys.exit(1)
 
     if model_override:
@@ -316,8 +307,7 @@ def run_replay(
     # Without this we'd POST to the upstream API and surface a cryptic 404
     # from OpenRouter. Better to bail early with an actionable
     # message, before any network call. We check *before* constructing a
-    # provider instance: a side-effecting constructor on a stale-model
-    # OVHProvider could otherwise noisily fail.
+    # provider instance, whose constructor may have side effects.
     if request.model not in provider_cls.supported_models():
         if model_override:
             print(
@@ -334,11 +324,6 @@ def run_replay(
                 "The saved generation references a model that has been retired; "
                 "please start a new one (drop --replay and run the wizard again)."
             )
-        sys.exit(1)
-
-    if provider == "OVH" and request.images:
-        print("Error: OVH provider only supports Text-to-Image mode; the saved")
-        print("generation has input images and cannot be replayed there.")
         sys.exit(1)
 
     provider_obj = provider_cls()
@@ -429,15 +414,16 @@ def run_replay_on_different_model(iterations_arg: int | None) -> None:
             ).ask()
             if not provider:
                 sys.exit(0)
-            if provider == "OVH" and request.images:
-                print("Error: OVH provider only supports Text-to-Image mode; the saved")
-                print("generation has input images and cannot be replayed there.")
-                sys.exit(1)
             provider_obj = PROVIDER_MAP[provider]()
             current_step = 1
 
         elif current_step == 1:
             models = provider_obj.supported_models()
+            if len(models) == 1:
+                model = models[0]
+                print(f"Model: {model}")
+                current_step = 2
+                continue
             model = questionary.select(
                 f"Select {provider} model:",
                 choices=[BACK_OPTION] + models,
@@ -457,7 +443,7 @@ def run_replay_on_different_model(iterations_arg: int | None) -> None:
                 provider_obj, model, image_path
             )
             if result_res == BACK_OPTION:
-                current_step = 1
+                current_step = 0 if _single_model(provider_obj) else 1
                 continue
             aspect_ratio = result_res
             if is_recraft_model(provider, model):
@@ -598,8 +584,25 @@ def step_provider() -> str | None:
     return provider
 
 
+def _single_model(provider_obj) -> str | None:
+    """The provider's only model, or None when there is a choice to make.
+
+    A one-model provider skips the model step, so BACK from the resolution
+    step must return to the provider step rather than re-enter a step that
+    would just bounce forward again.
+    """
+    models = provider_obj.supported_models()
+    return models[0] if len(models) == 1 else None
+
+
 def step_model(provider_obj) -> str | None:
-    """Step 2: Select model. Returns model name or BACK_OPTION."""
+    """Step 2: Select model. Returns model name or BACK_OPTION.
+
+    Skipped (no prompt) when the provider offers a single model."""
+    only = _single_model(provider_obj)
+    if only:
+        print(f"Model: {only}")
+        return only
     models = provider_obj.supported_models()
     default = provider_obj.default_model()
     model = questionary.select(
@@ -1415,12 +1418,6 @@ def main():
                 return
             provider = result
             provider_obj = PROVIDER_MAP[provider]()
-            if provider == "OVH" and input_images:
-                print("\nError: OVH provider only supports Text-to-Image mode.")
-                print(
-                    "Please run the script again and select 'Text-to-Image' or use --free."
-                )
-                sys.exit(1)
             current_step = 1
 
         elif current_step == 1:
@@ -1444,7 +1441,7 @@ def main():
                 provider_obj, model_choice, image_path
             )
             if result_res == BACK_OPTION:
-                current_step = 1
+                current_step = 0 if _single_model(provider_obj) else 1
                 continue
             aspect_ratio = result_res
             res_key = result_key
@@ -1674,10 +1671,9 @@ def main():
                         f"Total Cost: varies by input size ({len(input_images)} images)"
                     )
                 else:
-                    # Only OpenRouter delivers `n` variants in one HTTP call.
-                    # For OVH the wizard forces n_variants=1 anyway;
-                    # here we keep the cost math honest if someone calls
-                    # directly with a GenerationRequest having n>1.
+                    # Only OpenRouter delivers `n` variants in one HTTP call;
+                    # keep the cost math honest for any other provider that
+                    # gets a GenerationRequest with n>1.
                     if provider == "OpenRouter":
                         per_call_cost = final_cost * n_variants + input_cost
                     else:
