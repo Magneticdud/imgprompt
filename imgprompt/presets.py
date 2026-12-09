@@ -329,12 +329,6 @@ COSTS = {
         "2K": {"fixed": 0.14},
         "4K": {"fixed": 0.25},
     },
-    # Nano Banana 2 Lite: 1K only, all 14 aspect ratios of the Gemini 3.x
-    # image family. Same per-token rate as Nano Banana 3, so at 1K the two
-    # cost the same; Lite stays for its speed.
-    "google/gemini-3.1-flash-lite-image": {
-        "1K": {"fixed": 0.034},
-    },
     # Riverflow 2.5, re-verified 2026-09-11 against /endpoints. Both tiers
     # had drifted well below the figures recorded here (fast 2K was $0.04,
     # pro 4K was $0.33 — roughly double the real charge). The drift went

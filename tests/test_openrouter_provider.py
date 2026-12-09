@@ -2402,7 +2402,7 @@ class TestMultiInput:
 
 
 # --------------------------------------------------------------------------
-# Gemini image family (Nano Banana 3, 2 Lite): all 14 Gemini ratios,
+# Nano Banana 3: all 14 Gemini ratios,
 # including the extreme 1:4/4:1/1:8/8:1.
 # --------------------------------------------------------------------------
 
