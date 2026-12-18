@@ -35,14 +35,6 @@ _MAX_N = 10
 # discovery already clamps it correctly — the entry here is only an
 # offline/cache-miss safety net, same role as Recraft's.
 #
-# Meta Muse Image ships an EMPTY descriptor — `supported_parameters` is
-# `{}`, not merely missing `n` (verified 2026-09-12) — so `caps.n_max` is
-# None and the clamp falls through to this table, same as Krea. The cap of
-# 1 is CONSERVATIVE, not measured: the probes that verified the model were
-# all single-image, and a reason-then-render agentic model is an unlikely
-# fit for server-side variant fan-out. If a future probe shows it honours
-# n > 1, raise this number — nothing else has to change.
-#
 # The Seedream entries are full model ids rather than family
 # prefixes: the tiers disagree (Lite 1..4, verified 2026-09-11; Flash 1..1,
 # verified 2026-10-17; 5.5 1..1, verified 2026-11-27)
@@ -54,7 +46,6 @@ _MAX_N = 10
 _MODEL_MAX_N_PREFIXES = {
     "recraft/": 6,
     "krea/": 1,
-    "meta/": 1,
     "qwen/": 6,
     "bytedance-seed/seedream-5-0-flash": 1,
     "bytedance-seed/seedream-5-0-lite": 4,
@@ -83,10 +74,9 @@ def _max_n_for(model: str) -> int:
 # models), covering every model this provider offers. Entries are prefixes
 # checked in insertion order, so a specific id/prefix MUST precede the
 # family prefix it belongs to (e.g. riverflow-pro before sourceful). Absence from the table means "no bound advertised" ->
-# None, so the wizard says so instead of inventing a limit. `meta/` is
-# deliberately absent: its descriptor advertises no `input_references`, and a
-# made-up cap would silently drop IMG_2 from dual mode, which main sends.
+# None, so the wizard says so instead of inventing a limit.
 _MODEL_MAX_INPUT_PREFIXES = {
+    "meta/muse-image-2": 10,
     "openai/": 16,  # gpt-image / gpt-5-image families
     "microsoft/mai-image-2.6": 5,  # covers the flash tier too
     "bytedance-seed/seedream-5-5": 10,  # 5.5 lowered the cap from 14
@@ -250,53 +240,37 @@ def _short_long_fraction(res_key: str | None) -> float:
     return min(w, h) / max(w, h)
 
 
-# Meta Muse Image on /api/v1/images. The odd one out of the whole catalog:
-# its capability descriptor is EMPTY (`supported_parameters: {}`) and
-# /api/v1/images/models/meta/muse-image/endpoints returns `{"endpoints":
-# []}` — no descriptor, no live pricing, nothing. Krea at least ships a
-# descriptor with an empty `pricing` array; this model ships neither, so
-# every wizard branch below has to come from measurement instead.
-#
-# Measured against three real calls on 2026-09-12 (the ONLY source of truth
-# for this model — re-measure before changing any of it):
-#
-#   aspect_ratio 1:1  -> 1600x1600 (1:1)
-#   aspect_ratio 16:9 -> 1920x1280 (3:2)   <- clamped, NOT 16:9
-#   aspect_ratio 9:16 -> 1280x1920 (2:3)   <- clamped, NOT 9:16
-#
-# So `aspect_ratio` IS honoured, but only as an orientation intent that
-# Meta snaps to its own three shapes (~2.5MP each). The gateway's Zod
-# schema accepts all 22 catalog ratios, so sending 16:9 never errors — it
-# just silently returns 3:2. Offering only the three shapes the model can
-# actually produce keeps the picker honest; anything wider would let the
-# user pick a ratio and pay for a different one.
-#
-# `resolution` is accepted by the schema and then IGNORED: the 16:9 probe
-# sent resolution "1K" and got 1920x1280 back. Hence the synthetic
-# "Standard" tier in get_quality_choices (same treatment as MAI/Recraft) —
-# deliberately outside _VALID_TIER_QUALITY_KEYS so _build_payload never puts a
-# `resolution` field on the wire.
-#
-# Output arrives as image/webp, not PNG; save_image_bytes already picks the
-# extension from the decoded format, so nothing special is needed there.
-_META_MODELS = ("meta/muse-image",)
-
-# The three shapes Muse actually produces, in the wizard's canonical
-# OPENROUTER_RESOLUTIONS order. Note these are the OUTPUT ratios measured
-# above, not a descriptor enum — there is no descriptor to read.
-_META_RATIOS = ["1:1", "2:3", "3:2"]
-
-# The exact WxH each of those ratios came back as, so the wizard's summary
-# can print the real shape instead of the RATIO_TO_RESOLUTION preset (which
-# would claim 1024x1024 for a 1:1 that actually arrives at 1600x1600).
-# These are measured constants, not a computation: Muse picks the geometry
-# itself and takes no size/resolution input, so there is nothing to derive
-# them from. Re-measure if the upstream model version changes.
-_META_OUTPUT_SIZES = {
-    "1:1": (1600, 1600),
-    "2:3": (1280, 1920),
-    "3:2": (1920, 1280),
-}
+# OpenRouter endpoint snapshot, 2026-12-18. Muse chooses pixel dimensions.
+_META_MODELS = ("meta/muse-image-2",)
+_META_RATIOS = (
+    "1:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "5:7",
+    "7:5",
+    "9:16",
+    "16:9",
+    "1:2",
+    "2:1",
+    "9:19.5",
+    "19.5:9",
+    "9:20",
+    "20:9",
+    "9:21",
+    "21:9",
+    "2.35:1",
+    "5:2",
+    "1:3",
+    "3:1",
+    "1:4",
+    "4:1",
+    "1:8",
+    "8:1",
+)
 
 # GPT Image 2.6 family on /api/v1/images — the whole OpenAI presence in
 # this catalog. Its advertised output image rate is $30/M tokens
@@ -664,10 +638,7 @@ class OpenRouterProvider(ImageProvider):
             "krea/krea-2-large",
             # Krea K3 Edit: edit-only (needs 1..8 input images), 1K/2K.
             _KREA_EDIT_MODEL,
-            # Meta Muse Image: single model, $0.01/image — second only to
-            # FLUX 3 Klein among flat prices — so it sits with the other
-            # cheap entries rather than with its (nonexistent) family.
-            "meta/muse-image",
+            *_META_MODELS,
             # Recraft v4.1 family, grouped at the end: two axes — output
             # (raster vs. SVG vector) × tier (base/utility vs. pro).
             "recraft/recraft-v4.1",
@@ -720,9 +691,6 @@ class OpenRouterProvider(ImageProvider):
             # See _QWEN_RATIOS for why 1:2/2:1 are excluded from the picker.
             ratio_options = list(_QWEN_RATIOS)
         elif model in _META_MODELS:
-            # Measured, not advertised: Muse's descriptor is empty, and the
-            # only three shapes it returns are 1:1, 2:3 and 3:2. See the
-            # _META_MODELS block for the probe results behind this list.
             ratio_options = list(_META_RATIOS)
         elif model.startswith("recraft/"):
             # Recraft's descriptor exposes NO aspect_ratio or resolution
@@ -736,13 +704,14 @@ class OpenRouterProvider(ImageProvider):
 
         # Descriptor-driven override (issue #11): when the live catalog
         # advertises an aspect_ratio enum, show exactly that — filtered to
-        # ratios the wizard can preview (RATIO_TO_RESOLUTION keys, canonical
+        # known ratios (Muse needs no pixel preset, others use canonical
         # order). The hardcoded lists above remain the offline fallback.
         caps = get_capabilities(model)
         if caps and caps.aspect_ratios:
-            descriptor_options = [
-                r for r in OPENROUTER_RESOLUTIONS if r in caps.aspect_ratios
-            ]
+            candidates = (
+                _META_RATIOS if model in _META_MODELS else OPENROUTER_RESOLUTIONS
+            )
+            descriptor_options = [r for r in candidates if r in caps.aspect_ratios]
             if descriptor_options:
                 ratio_options = descriptor_options
         default = "1:1"
@@ -767,9 +736,7 @@ class OpenRouterProvider(ImageProvider):
     ) -> tuple[str, int | None, int | None]:
         from imgprompt.presets import OPENROUTER_RESOLUTIONS
 
-        if selection == "Auto":
-            # Recraft: geometry is model-chosen; "model default" keeps the
-            # summary's Pixels line honest instead of a fake 1024x1024.
+        if selection == "Auto" or model in _META_MODELS:
             return "model default", None, None
         if model in _GPT_IMAGE_26_MODELS:
             # Resolve the ratio to concrete pixels here, mirroring the
@@ -816,19 +783,9 @@ class OpenRouterProvider(ImageProvider):
         twice — once during the summary preview, once on the actual
         call.
         """
-        # Muse is the one model whose real output size is known without
-        # being computed: it ignores every geometry input and returns one
-        # of three fixed boxes (see _META_OUTPUT_SIZES). It sends no
-        # explicit `size`, so it is outside this method's usual
-        # floor/ceiling remit — but the *purpose* of the method is to print
-        # the shape the user will get, and here we know it exactly.
-        if model in _META_MODELS:
-            return _META_OUTPUT_SIZES.get(aspect_ratio or "")
         if model in _GPT_IMAGE_26_MODELS:
-            # Same purpose as the Muse branch: report the box that actually
-            # goes on the wire. Returning None here (custom dimensions, or
-            # a ratio we refuse to pin) lets the caller print `res_key`,
-            # which is already the exact WxH in both of those cases.
+            # Report the box that actually goes on the wire.
+            # For custom dimensions the caller already has the exact res_key.
             explicit = _gpt_image_26_size(aspect_ratio)
             if explicit is None:
                 return None
@@ -968,11 +925,6 @@ class OpenRouterProvider(ImageProvider):
             # COSTS under the same compound keys.
             sizes = [f"{t} {q}" for t in ("1K", "2K") for q in ("low", "medium")]
         elif model in _META_MODELS:
-            # Muse accepts `resolution` at the gateway and then ignores it
-            # (a 1K request came back at 1920x1280, verified 2026-09-12),
-            # so there is no tier to offer. "Standard" is deliberately
-            # outside the _VALID_TIER_QUALITY_KEYS set, which keeps _build_payload
-            # from emitting a resolution field that would do nothing.
             sizes = ["Standard"]
         elif model.startswith("recraft/"):
             # Like MAI: no resolution parameter on /api/v1/images (verified
@@ -1344,6 +1296,8 @@ class OpenRouterProvider(ImageProvider):
     # ------------------------------------------------------------------ HTTP
 
     def get_output_formats(self, model: str, has_images: bool = False) -> list[str]:
+        if model in _META_MODELS:
+            return ["png", "jpeg", "webp"]
         if model in _GPT_IMAGE_26_MODELS:
             # OpenRouter currently advertises GIF but not SVG.
             return ["png", "jpeg", "webp", "gif"]

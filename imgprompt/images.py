@@ -252,6 +252,13 @@ def get_closest_aspect_ratio(image_path: str, supported_ratios: list[str]) -> st
 
     for ratio in supported_ratios:
         ratio_val = ASPECT_RATIO_VALUES.get(ratio)
+        # Muse also offers ratios without a pixel preset, including decimals.
+        if ratio_val is None and ":" in ratio:
+            try:
+                width, height = map(float, ratio.split(":"))
+                ratio_val = width / height
+            except (ValueError, ZeroDivisionError):
+                continue
         if ratio_val is not None:
             diff = abs(img_ratio - ratio_val)
             if diff < min_diff:

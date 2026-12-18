@@ -236,7 +236,8 @@ live capability descriptor; the built-in offline fallback matches it): GPT
 Image 2.6 **16**; Seedream 5.0 Flash/Lite **14**; Seedream 5.5 **10**; Gemini image (Nano Banana) **14**; FLUX 3
 **10** (both tiers); Riverflow 2.5 **4** fast / **10** pro; MAI 2.6 **5**;
 Hy Image 3.5 Preview **20**; Qwen Image 3 / 2.1 Turbo **4**; Grok Imagine 2.0 **3**; Recraft v4.1 **1**; Krea K3 Edit **8**; Krea 2 **1**.
-Models not listed (e.g. Meta Muse) advertise no numeric bound: nothing is
+Muse Image 2 supports **10** reference images.
+For models without a numeric bound, nothing is
 trimmed and the summary says the limit is not advertised. On OpenRouter the limit comes from the
 model's live capability descriptor (`supported_parameters.input_references`)
 when discovery is available; the built-in table in
@@ -305,16 +306,7 @@ python imgedit.py --no-preview   # disable the inline preview for the whole run
     - `krea/krea-2-medium`: $0.03 — balanced default; heavy post-training, consistent output.
     - `krea/krea-2-large`: $0.06 — 2x+ the size of Medium, lighter post-training: rawer, more textured.
   - `krea/k3-edit`: **edit-only** — needs 1 to 8 input images and cannot generate from text alone (the wizard warns in the summary and the call is not sent without an image). `1K`/`2K`, the same seven ratios as Krea 2, single image per call. $0.03 (1K) / $0.06 (2K), Krea's list price "without image references"; plus an estimated $0.02 per input image, from OpenRouter's model listing and not yet confirmed by a real call. As with Krea 2, OpenRouter's images API reports no pricing, so `usage.cost` is the authoritative charge.
-  - `meta/muse-image`: **$0.01 per image — the cheapest flat-priced model in the catalog after FLUX 3 Klein** ($0.008 at 768, $0.009 at 1K). (A `low`-quality GPT Image 2.6 render estimates lower still, but that family is token-billed: its price moves with quality and output size rather than being a flat per-image charge.) Agentic: it reasons before it renders, decomposing multi-part prompts and refining inside its own chain of thought, and can invoke web search for factual accuracy. Expect it to be slower than a single-pass model.
-
-    Unlike every other model here, OpenRouter publishes **no** capability descriptor and **no** endpoints entry for it, so everything below was measured against real calls (2026-09-12) rather than read from the API:
-
-    - **Three aspect ratios**: `1:1` → 1600x1600, `2:3` → 1280x1920, `3:2` → 1920x1280 (≈2.5MP each). The wizard offers exactly these because they are the only shapes the model returns — a request for `16:9` is accepted and silently answered with 3:2, so offering it would charge you for a shape you did not pick.
-    - **No resolution tiers**: the `resolution` field is accepted and then ignored (a `1K` request came back at 1920x1280), so the wizard shows a single `Standard` tier and never puts the field on the wire.
-    - **Output is WebP**, not PNG — saved as `.webp`.
-    - Single image per call (`n` capped at 1; conservative, since the empty descriptor gives nothing to clamp against).
-
-    The $0.01 figure is the model page's headline and matched `usage.cost` exactly on every verification call, but as with Krea it can never be confirmed by live pricing — `usage.cost` remains the authoritative charge.
+  - [`meta/muse-image-2`](https://openrouter.ai/meta/muse-image-2) costs **$0.01 per output image**. Generate from text or edit with up to 10 references. Choose from 27 aspect ratios (including `16:9`, `9:19.5` and `8:1`), PNG, JPEG or WebP, and up to 10 variants per call. The model chooses pixel dimensions at the single `Standard` tier.
   - **Recraft v4.1 family** (raster vs. SVG vector × base vs. pro; geometry is model-chosen — no ratio/resolution knobs; up to 6 variants per call; **`recraft/recraft-v4.1` is the recommended starting point**):
     - `recraft/recraft-v4.1`: $0.035 — general raster.
     - `recraft/recraft-v4.1-pro`: $0.21 — general raster, premium.

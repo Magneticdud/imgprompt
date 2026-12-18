@@ -1632,59 +1632,45 @@ class TestGptImage26:
         assert provider_with_key.preflight_warnings(model, "16:9", "max") == []
 
 
-# --------------------------------------------------------------------------
-# Meta Muse Image: the catalog's only model with NO capability descriptor
-# (`supported_parameters: {}`) and NO endpoints entry, so every expectation
-# below comes from real calls made on 2026-09-12 rather than from upstream
-# metadata. Those calls established: aspect_ratio is honoured but snapped to
-# {1:1, 2:3, 3:2}; `resolution` is accepted and then ignored; output is
-# image/webp; usage.cost is exactly $0.01 per image.
-# --------------------------------------------------------------------------
-
-MUSE = "meta/muse-image"
+MUSE = "meta/muse-image-2"
 
 
 class TestMuseImage:
 
     def test_payload_omits_resolution_and_size(self, provider_with_key):
-        """ "Standard" is outside {512,1K,2K,4K} on purpose: Muse ignores
-        `resolution`, so emitting it would be noise on the wire."""
         req = GenerationRequest(
             prompt="x",
             model=MUSE,
             aspect_ratio="3:2",
-            res_key="1248x832",
+            extras={"output_format": "jpeg"},
+            res_key="model default",
             quality_key="Standard",
         )
         body = provider_with_key._build_payload(req)
         assert body["aspect_ratio"] == "3:2"
         assert "resolution" not in body
         assert "size" not in body
+        assert body["output_format"] == "jpeg"
 
-    def test_effective_pixels_report_the_measured_output(self, provider_with_key):
-        """The RATIO_TO_RESOLUTION preset would claim 1024x1024 for 1:1; the
-        model actually returns 1600x1600, and the wizard summary must say so."""
-        assert provider_with_key.resolve_effective_pixels(MUSE, "1:1", "Standard") == (
-            1600,
-            1600,
-        )
-        assert provider_with_key.resolve_effective_pixels(MUSE, "2:3", "Standard") == (
-            1280,
-            1920,
-        )
-        assert provider_with_key.resolve_effective_pixels(MUSE, "3:2", "Standard") == (
-            1920,
-            1280,
-        )
+    def test_muse_options(self, provider_with_key, tmp_path):
+        from PIL import Image
+        from imgprompt.providers.openrouter_provider import _max_n_for
 
-    def test_effective_pixels_none_for_unoffered_ratio(self, provider_with_key):
-        """A stale replay carrying a ratio the picker no longer offers falls
-        back to the res_key preset instead of inventing a size."""
-        assert (
-            provider_with_key.resolve_effective_pixels(MUSE, "16:9", "Standard") is None
+        ratios, default = provider_with_key.get_resolution_choices(MUSE, None)
+        assert default == "1:1"
+        assert len(set(ratios)) == 27
+        path = tmp_path / "phone.png"
+        Image.new("RGB", (90, 195)).save(path)
+        assert provider_with_key.get_resolution_choices(MUSE, str(path))[1] == "9:19.5"
+        assert _max_n_for(MUSE) == 10
+        assert provider_with_key.get_output_formats(MUSE) == ["png", "jpeg", "webp"]
+        assert provider_with_key.resolve_resolution(MUSE, "9:19.5") == (
+            "model default",
+            None,
+            None,
         )
         assert (
-            provider_with_key.resolve_effective_pixels(MUSE, None, "Standard") is None
+            provider_with_key.resolve_effective_pixels(MUSE, "1:1", "Standard") is None
         )
 
 
@@ -2357,9 +2343,7 @@ class TestMultiInput:
         assert provider_with_key.max_input_images("x-ai/grok-imagine-image-2.0") == 3
         # No fallback entry advertises no bound -> None, not a fake cap.
         assert provider_with_key.max_input_images("vendor/unlisted-model") is None
-        # Meta Muse's descriptor advertises no input_references: no invented
-        # cap, or dual mode would silently lose IMG_2.
-        assert provider_with_key.max_input_images("meta/muse-image") is None
+        assert provider_with_key.max_input_images(MUSE) == 10
 
     def test_descriptor_overrides_the_fallback_table(
         self, provider_with_key, monkeypatch
